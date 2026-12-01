@@ -23,7 +23,7 @@ import { findSourceDialog } from "./sources.js";
 
 // The room page registers itself; this module is what the shell loads. Its
 // host-only notice is shared, since the playbar says the same thing.
-import { hostOnly } from "./room.js";
+import { hostOnly, askWhereToLeave } from "./room.js";
 
 // The bar's transport asks the room directly, so the room module is given the
 // words to use when the room refuses. Registering here is enough: this module
@@ -418,9 +418,15 @@ async function leave(roomId) {
   const client = currentClient();
   if (!client) return;
   const mine = currentRoom();
+  // Listening somewhere else as well: leave here only, or everywhere?
+  let where = "everywhere";
+  if (mine && mine.roomId === roomId) {
+    where = await askWhereToLeave(client, mine);
+    if (!where) return;
+  }
   let left = false;
   try {
-    await leaveRoom({ client, roomId });
+    await leaveRoom({ client, roomId, everywhere: where === "everywhere" });
     left = true;
   } catch (error) {
     // The same rule as the room page's own Leave: this page is out of the room

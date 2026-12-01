@@ -391,8 +391,12 @@ def test_the_shells_console_and_network_are_clean(ui):
     print(f"    first load: {cold}")
     print(f"    reload:     {reload_statuses}")
 
-    for label, statuses in (("the first load", cold), ("the reload", reload_statuses)):
-        unexpected = {status: count for status, count in statuses.items() if status not in (200, 304)}
+    # One request of the first load is allowed a 201: a visitor with no session
+    # is given a guest account, and making one is a creation. The reload already
+    # has it, and asks for nothing new.
+    assert cold.get(201, 0) <= 1, f"the first load created more than the visitor's guest account: {cold}"
+    for label, statuses, fine in (("the first load", cold, (200, 201, 304)), ("the reload", reload_statuses, (200, 304))):
+        unexpected = {status: count for status, count in statuses.items() if status not in fine}
         assert unexpected == {}, (
             f"{label} made requests that were neither 200 nor 304: {unexpected}"
         )

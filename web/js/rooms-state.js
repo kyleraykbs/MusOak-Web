@@ -111,6 +111,9 @@ export function normalizeMember(raw) {
     joinedAtMs: num(source.joinedAtMs),
     iconUrl: str(source.iconUrl),
     iconVersion: num(source.iconVersion),
+    // How many places this member is listening from right now. Only a snapshot
+    // says; an event about a member leaves it at zero, which reads as unknown.
+    devices: num(source.devices),
   };
 }
 
@@ -671,14 +674,45 @@ export function closeRoom(reason = "") {
 }
 
 /** Leave the room: close the socket, drop the membership here and on the server. */
-export async function leaveRoom({ client = null, roomId = "" } = {}) {
+/**
+ * Leave a room.
+ *
+ * `everywhere: false` lets go of it on this page only: the socket closes and
+ * the player is given back, and the member stays in the room for whatever else
+ * they are listening on - the server only takes somebody out when their last
+ * socket has gone. The default tells the server, which takes the member out of
+ * the room for every device at once; the others hear it and step out too (see
+ * onMessage).
+ */
+export async function leaveRoom({ client = null, roomId = "", everywhere = true } = {}) {
   const connection = active;
   const target = str(roomId) || (connection ? connection.roomId : "");
   const api = client || (connection ? connection.client : null);
   const mine = Boolean(connection && connection.roomId === target);
   if (mine) closeRoom();
+  if (!everywhere && mine) return;
   if (!api || !target) return;
   await api.leaveRoom(target);
+}
+
+/**
+ * How many places this member is listening to the room from, this page
+ * included - asked of the server, since it is the one counting sockets. One
+ * when it cannot be read: a leave should not wait on a question.
+ */
+export async function listeningPlaces({ client = null, roomId = "" } = {}) {
+  const connection = active;
+  const target = str(roomId) || (connection ? connection.roomId : "");
+  const api = client || (connection ? connection.client : null);
+  const me = connection ? str(connection.state.me) : "";
+  if (!api || !target || !me || !connection || connection.roomId !== target) return 1;
+  try {
+    const snapshot = normalizeSnapshot(await api.room(target));
+    const member = snapshot.members.find((entry) => entry.id === me);
+    return Math.max(1, num(member && member.devices, 1));
+  } catch {
+    return 1;
+  }
 }
 
 export function connect(connection = active) {
@@ -738,6 +772,15 @@ function onMessage(connection, message) {
   const mine = !event.roomId || !connection.state.roomId || event.roomId === connection.state.roomId;
   if (type === EVENTS.roomClosed && mine) {
     closeRoom("the room was closed");
+    return;
+  }
+  // This member has left - and this page is still here, so it was done from
+  // somewhere else they were listening ("leave on all devices"). The room has
+  // no member for this page to be any more: it steps out rather than carrying
+  // on following a room that would refuse its next command.
+  if (type === EVENTS.memberLeft && mine && connection.state.me
+    && str(message.data && message.data.memberId) === connection.state.me) {
+    closeRoom("You left this room from another device.");
     return;
   }
   // A gap means events were missed and the derived play order may be wrong: the

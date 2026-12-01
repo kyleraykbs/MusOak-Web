@@ -23,6 +23,8 @@ import {
   enterRoom,
   closeRoom,
   leaveRoom,
+  listeningPlaces,
+  closedRoomReason,
   pause,
   skip,
   followWithPlayer,
@@ -1437,6 +1439,52 @@ test("the host's change of the room's rules reaches every member as it happens",
   // A snapshot carries the setting too.
   assert.equal(normalizeSnapshot({ id: "r", autoSkip: true }).autoSkip, true);
   assert.equal(normalizeSnapshot({ id: "r" }).autoSkip, false);
+});
+
+// Somebody listening in two places can leave one of them. Leaving "here" is
+// this page letting go - the server is not told, so the member stays for the
+// other device - and leaving everywhere is the server's, which every other
+// device hears and steps out on.
+test("leaving on this device lets go here and leaves the member in the room", async (t) => {
+  t.after(closeRoom);
+  const first = item("a1", "first", KYLE);
+  const room = roomWith(first, { started: true });
+  const client = fakeClient({ room, memberId: SAM });
+  // The server's count of this member's sockets: this page and one other.
+  client.room = () => Promise.resolve({
+    ...room,
+    members: [{ id: KYLE, name: "kyle", devices: 1 }, { id: SAM, name: "sam", devices: 2 }],
+  });
+  await enterRoom({ client, roomId: "room-1", rejoin: true });
+  assert.equal(await listeningPlaces({ client, roomId: "room-1" }), 2, "the server says how many places");
+  assert.equal(await listeningPlaces({ client, roomId: "some-other-room" }), 1, "a room this page is not in is not asked about");
+
+  await leaveRoom({ client, roomId: "room-1", everywhere: false });
+  assert.equal(currentRoom(), null, "this page is out of the room");
+  assert.deepEqual(client.calls.leaves, [], "and the server was not told, so the other device carries on");
+
+  // Everywhere is the old leave: the server takes the member out.
+  await enterRoom({ client, roomId: "room-1", rejoin: true });
+  await leaveRoom({ client, roomId: "room-1" });
+  assert.deepEqual(client.calls.leaves, ["room-1"]);
+});
+
+test("a member who left from another device is stepped out of the room here", async (t) => {
+  t.after(closeRoom);
+  const first = item("a1", "first", KYLE);
+  const client = fakeClient({ room: roomWith(first, { started: true }), memberId: SAM });
+  let left = 0;
+  await enterRoom({ client, roomId: "room-1", rejoin: true, onLeave: () => { left += 1; } });
+  const socket = client.calls.sockets[0];
+  // Somebody else leaving is only a shorter list.
+  socket.onEvent({ type: "member_left", roomId: "room-1", seq: 2, data: { memberId: KYLE, memberCount: 1 } });
+  assert.ok(currentRoom(), "another member leaving does not take this page out");
+  // This member leaving, heard by a page that is still here: it was done from
+  // somewhere else.
+  socket.onEvent({ type: "member_left", roomId: "room-1", seq: 3, data: { memberId: SAM, memberCount: 0 } });
+  assert.equal(currentRoom(), null, "the page is out of the room");
+  assert.equal(left, 1, "and the room's own leave handler ran");
+  assert.match(closedRoomReason(), /another device/);
 });
 
 // A step that sets itself off again must not be able to starve the page: the

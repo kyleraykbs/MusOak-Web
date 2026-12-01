@@ -11,6 +11,7 @@ import { h, mount, clear, toast, fmtDuration, icon, loadingState } from "../dom.
 import { registerView, navigate, currentClient } from "../app.js";
 import { artworkTile, emptyState } from "./playlist.js";
 import { artistLine } from "./queue.js";
+import { watchImport } from "../imports.js";
 
 let renderGeneration = 0;
 
@@ -174,11 +175,14 @@ export async function importIntoLibrary(client, playlist) {
     const result = await client.syncPlaylist(playlist.id, playlist.provider || "");
     return { id: String(result?.playlist?.id || ""), added: Number(result?.added) || 0, queued: false };
   }
-  await client.importPlaylist({
+  const started = await client.importPlaylist({
     provider: playlist.provider || "",
     id: String(playlist.providerPlaylistId || ""),
     name: playlist.title || "",
   });
+  // Nothing here waits for it, so it starts out behind the page: the card
+  // above the queue button has its count, and says when it is done.
+  if (started?.jobId) watchImport(client, started.jobId, { title: playlist.title || "", background: true });
   return { id: "", added: 0, queued: true };
 }
 

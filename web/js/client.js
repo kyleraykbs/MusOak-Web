@@ -207,6 +207,17 @@ export class Client {
     });
   }
 
+  /** A guest account: somewhere of this visitor's own to keep playlists,
+   *  favourites and history before they have signed up. The token it answers
+   *  with is an ordinary session; `register` and `login` sent with it turn the
+   *  guest into, or fold it into, a real account. */
+  guest(name = "") {
+    return this.post("/api/v1/auth/guest", { name: String(name || "") }).then((payload) => {
+      this.token = String(payload?.token || "");
+      return this.token;
+    });
+  }
+
   register(username, password) {
     return this.post("/api/v1/auth/register", { username, password }).then((payload) => {
       this.token = String(payload?.token || "");

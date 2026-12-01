@@ -1,5 +1,44 @@
 # Decisions
 
+## 2026-11-30 Leaving a room from one of several devices asks which
+- Decision: Leave asks the server how many places the member is listening from
+  (`listeningPlaces`, the snapshot's `devices`). With more than one it offers
+  "Leave on this device" (`leaveRoom({ everywhere: false })`: this page closes
+  its socket and gives the player back, the server is not told) or "Leave on
+  all devices" (the old leave). A page that hears `member_left` for its own
+  member steps out with "You left this room from another device."
+- Why: the same account in a room on a phone and a desktop could only leave
+  both at once, and the device that had not pressed Leave carried on following
+  a room it was no longer in.
+- Reversible: yes.
+
+## 2026-11-30 A playlist import is watched by the page, not by its dialog
+- Decision: `imports.js` follows each import job (`watchImport`) and anything
+  can subscribe. The import dialog has a Background button, and closing it any
+  other way while a job runs does the same: the job is marked `background` and
+  the card above the queue button (`.import-card`, `importSummary`) shows its
+  name and `done / total`. Pressing the card opens `openImportProgress`, which
+  brings the jobs back in front. An import that ends behind the page says so
+  in a toast (or a banner when it failed). A queued import from a provider
+  playlist page starts out in the background.
+- Why: the count lived in the dialog that started the import, so a long import
+  meant keeping the dialog open or having nothing but a toast at the end.
+- Reversible: yes.
+
+## 2026-11-30 A visitor is given a guest account
+- Decision: `refreshMe` asks the server for a guest account (`becomeGuest`,
+  `POST /auth/guest`) whenever the page has no token, once per server per page
+  when the server says no. A guest is signed in as far as every view is
+  concerned; `isGuest()` is the one question that tells them apart. The corner
+  shows their name over "guest", the Account page offers Create an account and
+  Sign in in place of the password and username changes, and the sign-in dialog
+  says their things come with them (the server does the carrying, from the
+  guest token the request arrives with). Signing out makes the page a guest
+  again; a guest has no Sign out.
+- Why: without a token a visitor had no playlists, favourites, imports or
+  history, and was "web" in a room.
+- Reversible: yes.
+
 ## 2026-11-30 The app's back button stays inside the app
 - Decision: every history entry the app writes carries `depth`, how many of the
   app's own entries are behind it. `goBack()` (the top bar's button) calls

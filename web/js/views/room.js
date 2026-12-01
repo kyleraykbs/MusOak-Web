@@ -3,7 +3,7 @@
 // This view reads the room from rooms-state.js, which applies the socket events
 // and keeps the shared player within two seconds of the room's position.
 
-import { h, mount, clear, popover, toast, fmtDuration, icon, iconButton, scheduleFrame, panelHeading } from "../dom.js";
+import { h, mount, clear, popover, toast, dialog, fmtDuration, icon, iconButton, scheduleFrame, panelHeading } from "../dom.js";
 import { registerView, navigate, banner, currentClient, on, requireLogin } from "../app.js";
 import { state, saveLocal } from "../state.js";
 import { player } from "../player.js";
@@ -15,6 +15,7 @@ import {
   closedRoomReason,
   subscribe,
   leaveRoom,
+  listeningPlaces,
   refreshRoom,
   myQueue,
   nameOf,
@@ -594,6 +595,30 @@ function report(error) {
   banner(error && error.message ? error.message : String(error), "error");
 }
 
+/**
+ * Where a leave should happen, for somebody listening in more than one place:
+ * "here" (this page lets go, the others carry on), "everywhere", or null when
+ * they thought better of it. With only this page in the room there is nothing
+ * to ask, and the answer is everywhere.
+ */
+export async function askWhereToLeave(client, room) {
+  const places = await listeningPlaces({ client, roomId: room.roomId });
+  if (places <= 1) return "everywhere";
+  return new Promise((resolve) => {
+    let answer = null;
+    dialog({
+      title: `Leave “${room.name || "the room"}”?`,
+      body: h("p", { class: "dialog-intro", text: `You are listening to this room in ${places} places. Leave it on this device and carry on listening on the ${places > 2 ? "others" : "other"}, or leave it everywhere?` }),
+      actions: [
+        { label: "Cancel" },
+        { id: "leave-here", label: "Leave on this device", onClick: () => { answer = "here"; } },
+        { id: "leave-everywhere", label: "Leave on all devices", class: "destructive", onClick: () => { answer = "everywhere"; } },
+      ],
+      onClose: () => resolve(answer),
+    });
+  });
+}
+
 async function leave() {
   const room = currentRoom();
   const client = currentClient();
@@ -602,9 +627,11 @@ async function leave() {
     return;
   }
   const roomId = room.roomId;
+  const where = await askWhereToLeave(client, room);
+  if (!where) return;
   try {
-    await leaveRoom({ client, roomId });
-    toast(`left ${room.name || "the room"}`);
+    await leaveRoom({ client, roomId, everywhere: where === "everywhere" });
+    toast(where === "here" ? `left ${room.name || "the room"} on this device` : `left ${room.name || "the room"}`);
   } catch (error) {
     // This page has let the room go either way; what failed is telling the
     // server, and "left the room" over that is the one thing that is not true.

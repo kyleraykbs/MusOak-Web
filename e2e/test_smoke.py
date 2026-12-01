@@ -42,7 +42,7 @@ def test_servers_come_up_and_the_shell_renders(ui, backend):
     assert backend.get("/api/v1/providers")[0] == 200
 
 
-def test_a_guest_can_search_without_signing_in(ui):
+def test_a_guest_can_search_without_signing_in(ui, backend):
     """Search is public discovery; an account is not required to ask a question."""
     ui.goto("/")
     ui.click_tab("Search")
@@ -53,7 +53,12 @@ def test_a_guest_can_search_without_signing_in(ui):
         "guest search never rendered its answer",
     )
     assert not ui.has("div.dialog"), "guest search opened a sign-in dialog"
-    assert ui.token() == "", "the guest search silently signed the browser in"
+    # A visitor is given a guest account, so there is a session - but it is a
+    # guest's, and nobody's username and password went anywhere to get it.
+    token = ui.token()
+    if token:
+        status, me = backend.get("/api/v1/me", token=token)
+        assert status == 200 and me.get("guest") is True, f"the guest search signed the browser in as somebody: {me}"
     ui.assert_no_errors("guest search")
 
 def test_the_ui_can_reach_the_backend(ui, backend):

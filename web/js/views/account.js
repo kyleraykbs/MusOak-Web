@@ -14,7 +14,7 @@ import {
   state, saveLocal, isSignedIn, bumpIcon, iconVersion, userIdOf, preloadAhead, preloadMax, DEFAULT_PRELOAD_AHEAD,
 } from "../state.js";
 import { rejoinRoom } from "../rooms-state.js";
-import { registerView, banner, requireLogin, refreshMe, currentClient } from "../app.js";
+import { registerView, banner, requireLogin, refreshMe, currentClient, openLogin } from "../app.js";
 import { enabledPlatforms } from "../platforms.js";
 
 // An icon travels in the request body, so it stays modest.
@@ -159,8 +159,12 @@ async function load() {
 function build() {
   if (!root) return;
   clear(root);
+  // A guest account has a name and a picture like any other, and nothing to
+  // sign in with: where an account changes its password, a guest is offered
+  // the account itself.
+  if (account.guest) root.appendChild(guestAccountCard());
   root.appendChild(profileCard());
-  root.appendChild(actionsRow());
+  if (!account.guest) root.appendChild(actionsRow());
   root.appendChild(saveFooter());
   root.appendChild(deviceCard());
   root.appendChild(providerCard());
@@ -319,13 +323,16 @@ function profileCard() {
     class: "input",
     type: "text",
     value: account.displayName || "",
-    placeholder: "Display name",
+    placeholder: account.guest ? "The name other people see" : "Display name",
   });
-  card.appendChild(h("div", { class: "row" }, field("account-display-name", "Display name", nameInput)));
+  card.appendChild(h("div", { class: "row" }, field("account-display-name", account.guest ? "Your name here, for now" : "Display name", nameInput)));
 
-  card.appendChild(h("div", { class: "row" },
-    h("div", { class: "grow", text: "Username" }),
-    h("span", { class: "subtitle", text: account.username || "" })));
+  // A guest's username is a random handle nobody chose or will type.
+  if (!account.guest) {
+    card.appendChild(h("div", { class: "row" },
+      h("div", { class: "grow", text: "Username" }),
+      h("span", { class: "subtitle", text: account.username || "" })));
+  }
 
   return card;
 }
@@ -616,6 +623,16 @@ async function moveRanking(from, to) {
 }
 
 // --- the guest ---------------------------------------------------------------
+
+/** What a guest account is, and the two ways it becomes a real one. */
+function guestAccountCard() {
+  return h("div", { class: "card account-guest-card" },
+    h("div", { class: "title", text: "You are a guest here" }),
+    h("div", { class: "subtitle wrap", text: "Playlists, favourites, imports and history all work, and they are kept for this browser. Create an account or sign in to keep them for good and reach them from anywhere: everything you have made as a guest comes with you." }),
+    h("div", { class: "form-row" },
+      h("button", { class: "btn suggested account-action-button", text: "Create an account", onclick: () => openLogin({ register: true }) }),
+      h("button", { class: "btn account-action-button", text: "Sign in", onclick: () => openLogin() })));
+}
 
 function guestCard(container) {
   container.appendChild(h("div", { class: "card" },

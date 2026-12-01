@@ -12,6 +12,7 @@ import {
   isSignedIn, setServer, rememberServer, knownServers, serverLabel, serverId, forgetServer, forgetRoom, renameServer as setServerName, iconVersion, userIdOf,
 } from "./state.js";
 import { Client, isTimeout, randomId } from "./client.js";
+import { subscribeImports, importSummary, importJob, dismissImport } from "./imports.js";
 import { linkedItem } from "./links.js";
 import { forgetPlatforms } from "./platforms.js";
 import { enterRoom, rejoinRoom, roomsTabTarget } from "./rooms-state.js";
@@ -210,6 +211,54 @@ export function requireLogin() {
   if (isSignedIn()) return true;
   openLogin();
   return false;
+}
+
+/** Whether this browser is on a guest account: signed in as far as the server
+ *  is concerned - playlists, favourites, history, rooms - and still somebody
+ *  who has not signed up. */
+export function isGuest() {
+  return Boolean(isSignedIn() && state.user?.guest);
+}
+
+// The servers that said they give out no guest accounts (they want a login, or
+// are too old to know the call), so each is asked once a page rather than on
+// every refresh; and the one ask in flight, so two callers share it.
+const guestRefused = new Set();
+let guestAsk = null;
+
+/**
+ * Get this visitor a guest account on the current server, if it gives them.
+ *
+ * A visitor with no token could look and listen and nothing else: no
+ * playlists, no favourites, no imports, and a room knew them as "web". A guest
+ * account is a real one with nothing to sign in with, so all of that works,
+ * and signing up or in later carries it over (the server does that from the
+ * token the request arrives with).
+ */
+async function becomeGuest() {
+  if (isSignedIn() || !client || !state.server || guestRefused.has(state.server)) return false;
+  if (guestAsk) return guestAsk;
+  const asked = client;
+  const server = state.server;
+  guestAsk = (async () => {
+    try {
+      // The name a room already knew this browser by, when it chose one.
+      const known = String(session().memberName || "");
+      await asked.guest(known && known !== "web" ? known : "");
+      if (!asked.token || client !== asked) return false;
+      updateSession({ token: asked.token });
+      await syncSessionCookies();
+      return true;
+    } catch (error) {
+      // "No" is an answer and is kept; a busy or unreachable server is asked
+      // again next time.
+      if ([401, 403, 404, 405].includes(Number(error?.status))) guestRefused.add(server);
+      return false;
+    } finally {
+      guestAsk = null;
+    }
+  })();
+  return guestAsk;
 }
 
 export { on, emit, toast };
@@ -604,7 +653,16 @@ function buildLayout() {
     ),
     layout.queueBody
   );
-  mount(document.getElementById("app"), layout.sidebar, layout.main, layout.player, layout.drawer, layout.fab);
+  // An import put behind the page: how far it has got, above the queue button,
+  // and the way back to it.
+  layout.importCard = h("button", {
+    class: "import-card",
+    hidden: true,
+    onclick: () => import("./views/playlists.js").then((view) => view.openImportProgress()),
+  });
+  mount(document.getElementById("app"), layout.sidebar, layout.main, layout.player, layout.drawer, layout.fab, layout.importCard);
+  subscribeImports(onImportChanged);
+  renderImportCard();
 
   wireNavScrolling();
   wireQueueDrawer();
@@ -675,6 +733,35 @@ function watchViewport() {
   window.addEventListener("resize", fitShellToViewport);
   window.visualViewport?.addEventListener("resize", fitShellToViewport);
   window.visualViewport?.addEventListener("scroll", fitShellToViewport);
+}
+
+/** The card for the imports running behind the page, or nothing when none are. */
+function renderImportCard() {
+  const card = layout?.importCard;
+  if (!card) return;
+  const summary = importSummary();
+  card.hidden = !summary;
+  if (!summary) return;
+  card.title = "Show the import";
+  card.setAttribute("aria-label", `${summary.title}, ${summary.progress}. Show the import.`);
+  mount(card,
+    h("span", { class: "import-card-icon" }, icon("download", 16)),
+    h("span", { class: "import-card-copy" },
+      h("span", { class: "import-card-title", text: summary.title }),
+      h("span", { class: "import-card-count", text: summary.progress })),
+    h("span", { class: "import-card-bar" }, h("span", { style: { width: `${Math.round(summary.fraction * 100)}%` } })));
+}
+
+/** An import moved on. One that ends behind the page says so itself: nobody is
+ *  looking at a dialog that could. */
+function onImportChanged(job) {
+  renderImportCard();
+  if (job.state === "running" || !job.background || !importJob(job.id)) return;
+  const name = job.title ? `“${job.title}”` : "the playlist";
+  if (job.state === "done") toast(`Imported ${name}: ${job.done} track(s), ${job.playable} ready to play`);
+  else banner(`Importing ${name} failed: ${job.error || "the import failed"}`, "error");
+  dismissImport(job.id);
+  if (state.view === "playlists") refreshCurrent();
 }
 
 /**
@@ -1011,7 +1098,7 @@ function accountCard() {
       onclick: () => openLogin(),
     });
   }
-  const name = user.displayName || user.username;
+  const name = user.displayName || (user.guest ? "Guest" : user.username);
   const iconUrl = user.iconUrl && client ? client.artworkUrl(user.iconUrl, iconVersion(userIdOf(user))) : "";
   // Their own face, at a size worth looking at: the card is about one person,
   // not a list of them, and a row's 32px tile reads as a thumbnail of somebody
@@ -1021,13 +1108,17 @@ function accountCard() {
     : h("span", { class: "art round account-icon placeholder" }, icon("users", 24));
   return h(
     "button",
-    { class: "account-card", title: "Your account", onclick: () => navigate("account") },
+    { class: "account-card", title: user.guest ? "You are a guest here: set a name, or make it an account" : "Your account", onclick: () => navigate("account") },
     artwork,
     h(
       "span",
       { class: "who" },
       h("span", { class: "name", text: name }),
-      user.username && user.displayName ? h("span", { class: "handle", text: `@${user.username}` }) : null
+      // A guest's handle is a random one nobody chose; what is worth saying
+      // under their name is that they are a guest.
+      user.guest
+        ? h("span", { class: "handle", text: "guest" })
+        : user.username && user.displayName ? h("span", { class: "handle", text: `@${user.username}` }) : null
     )
   );
 }
@@ -1303,6 +1394,7 @@ export function rebindClient() {
 }
 
 export async function refreshMe() {
+  if (!isSignedIn()) await becomeGuest();
   if (!isSignedIn()) {
     state.user = null;
     state.favorites = new Map();
@@ -1451,9 +1543,11 @@ export function openServerPicker(anchor) {
   if (known.length && state.server) {
     items.push({ separator: true });
     items.push({
-      label: isSignedIn() ? "Sign out of this server" : "Sign in to this server",
-      icon: isSignedIn() ? "logout" : "login",
-      onClick: () => (isSignedIn() ? signOut() : openLogin()),
+      // A guest has nothing to sign out of that they could get back to: for
+      // them this is the way to an account, as it is for somebody with none.
+      label: isSignedIn() && !isGuest() ? "Sign out of this server" : "Sign in to this server",
+      icon: isSignedIn() && !isGuest() ? "logout" : "login",
+      onClick: () => (isSignedIn() && !isGuest() ? signOut() : openLogin()),
     });
   }
   popover(anchor, items);
@@ -1608,14 +1702,16 @@ function addServerDialog() {
 function maybeLoginPopup() {
   const asks = state.config.loginPopup && state.config.defaultServer;
   const skipped = session().loginSkipped;
-  if (asks && !isSignedIn() && !skipped) openLogin({ arrival: true });
+  if (asks && (!isSignedIn() || isGuest()) && !skipped) openLogin({ arrival: true });
 }
 
-export function openLogin({ arrival = false } = {}) {
+export function openLogin({ arrival = false, register = false } = {}) {
   const username = h("input", { class: "input", placeholder: "username", autocomplete: "username" });
   const password = h("input", { class: "input", type: "password", placeholder: "password", autocomplete: "current-password" });
   const status = h("span", { class: "subtitle" });
-  let registering = false;
+  let registering = Boolean(register);
+  // A guest signing up or in keeps what they made: say so where they decide.
+  const carried = isGuest();
 
   const submit = async (event) => {
     const button = event?.currentTarget;
@@ -1663,6 +1759,7 @@ export function openLogin({ arrival = false } = {}) {
     "div",
     { class: "field" },
     arrival ? h("p", { text: `${serverLabel()} asks who you are. Sign in, or carry on as a guest.` }) : null,
+    carried ? h("p", { class: "subtitle wrap", text: "Your playlists, favourites and history as a guest come with you, whether you create an account or sign in to one you have." }) : null,
     h("label", { text: "Username" }),
     username,
     h("label", { text: "Password" }),
@@ -1677,7 +1774,7 @@ export function openLogin({ arrival = false } = {}) {
       { id: "skip", label: "Skip", onClick: () => { updateSession({ loginSkipped: true }); renderCorner(); } },
       {
         id: "toggle-registration",
-        label: "Create an account",
+        label: registering ? "I have an account" : "Create an account",
         onClick: (event) => {
           registering = !registering;
           event.currentTarget.textContent = registering ? "I have an account" : "Create an account";
@@ -1687,7 +1784,7 @@ export function openLogin({ arrival = false } = {}) {
           return false;
         },
       },
-      { id: "submit", label: "Sign in", class: "suggested", onClick: submit },
+      { id: "submit", label: registering ? "Create account" : "Sign in", class: "suggested", onClick: submit },
     ],
     onOpen: () => username.focus(),
   });
@@ -1706,8 +1803,13 @@ function signOut() {
   buildClient();
   emit("user-changed", null);
   renderCorner();
-  refreshCurrent();
   toast("signed out");
+  // Signed out is a visitor again, and a visitor gets a guest account where
+  // the server gives them: the page carries on as one rather than as nobody.
+  refreshMe().then(() => {
+    startNotifications();
+    refreshCurrent();
+  });
 }
 
 // --- notifications ---------------------------------------------------------

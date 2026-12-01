@@ -11,6 +11,10 @@ import {
   registerView, navigate, banner, requireLogin, currentClient, serverAnswered,
 } from "../app.js";
 import { isSignedIn } from "../state.js";
+import {
+  watchImport, subscribeImports, importSettled, importJob, importJobs, importProgressText,
+  setImportBackground, dismissImport,
+} from "../imports.js";
 import * as offline from "../offline.js";
 import { player } from "../player.js";
 import { dragHandle, listDrag, shuffleItems } from "./queue.js";
@@ -609,6 +613,19 @@ function importDialog() {
     }
   }
 
+  /** The job this box started, while it is the one showing it. */
+  let watching = null;
+  let stopWatching = null;
+
+  /** The Background button only means something once an import is running. */
+  const showBackground = (on) => {
+    const panel = status.closest(".dialog");
+    const button = panel?.querySelector("[data-action='background']");
+    if (button) button.style.display = on ? "" : "none";
+    const start = panel?.querySelector("[data-action='import']");
+    if (start) start.disabled = Boolean(on);
+  };
+
   /** False keeps the box open, so a failure can say why. */
   async function run() {
     if (busy) return false;
@@ -627,36 +644,34 @@ function importDialog() {
         id: picked ? picked.providerPlaylistId || picked.id || "" : "",
         url: picked ? "" : link,
       });
-      const jobId = started.jobId || "";
-      if (!jobId) throw new Error("the import did not start");
-
-      // The job does the work; this watches it. Each track is a provider
-      // search, so the count is the only thing worth showing.
-      for (;;) {
-        await new Promise((resolve) => setTimeout(resolve, 900));
-        const job = await client.importStatus(jobId);
-        // The box may have been closed meanwhile. The import is the server's
-        // job and carries on there, so its end is still worth saying - but a
-        // page somebody has moved on from is not taken over to show it.
-        const watched = status.isConnected;
-        if (job.state === "running") {
-          if (watched) {
-            status.className = "login-status";
-            status.textContent = job.total
-              ? `Finding each song: ${job.done} of ${job.total}…`
-              : "Reading the playlist…";
-          }
-          continue;
-        }
-        if (job.state !== "done") throw new Error(job.error || "the import failed");
-        const playlist = job.playlist || {};
-        toast(`Imported ${job.done || 0} track(s), ${job.playable || 0} ready to play`);
-        if (watched || listEl?.isConnected) await load();
-        if (watched && playlist.id) navigate("playlist", { id: playlist.id });
-        return undefined;
-      }
+      // The job does the work and the page watches it (imports.js): this box is
+      // one of the things looking. Each track is a provider search, so the
+      // count is the only thing worth showing.
+      const job = watchImport(client, started.jobId || "", { title: picked?.title || "" });
+      watching = job.id;
+      showBackground(true);
+      stopWatching = subscribeImports((changed) => {
+        if (changed.id !== job.id || !status.isConnected || changed.state !== "running") return;
+        status.className = "login-status";
+        status.textContent = importProgressText(changed);
+      });
+      const settled = await importSettled(job.id);
+      stopWatching?.();
+      stopWatching = null;
+      // Put behind the page meanwhile: the card and its own ending have it.
+      if (!settled || settled.background) return undefined;
+      watching = null;
+      if (settled.state !== "done") throw new Error(settled.error || "the import failed");
+      dismissImport(settled.id);
+      toast(importProgressText(settled));
+      if (status.isConnected || listEl?.isConnected) await load();
+      if (status.isConnected && settled.playlistId) navigate("playlist", { id: settled.playlistId });
+      return undefined;
     } catch (error) {
       const message = String(error?.message || error);
+      if (watching) dismissImport(watching);
+      watching = null;
+      showBackground(false);
       if (status.isConnected) {
         status.className = "login-status error";
         status.textContent = message;
@@ -682,8 +697,77 @@ function importDialog() {
       results,
       status
     ),
-    actions: [{ label: "Cancel" }, { label: "Import", class: "suggested", onClick: () => run() }],
+    actions: [
+      { label: "Cancel" },
+      // Carry on behind the page: the card above the queue button has the
+      // count from here, and brings the progress back when it is pressed.
+      { id: "background", label: "Background" },
+      { id: "import", label: "Import", class: "suggested", onClick: () => run() },
+    ],
+    // However the box goes away - Background, Cancel, Escape, a click outside -
+    // an import still running is the server's and carries on, so it goes behind
+    // the page rather than out of sight.
+    onClose: () => {
+      stopWatching?.();
+      stopWatching = null;
+      if (watching && importJob(watching)?.state === "running") setImportBackground(watching, true);
+    },
+    onOpen: () => showBackground(false),
   });
+  showBackground(false);
+}
+
+/**
+ * The imports running behind the page, brought back in front: what the card
+ * above the queue button opens.
+ *
+ * While this is up the jobs are in front (the card steps aside); closing it
+ * puts whatever is still running back behind the page.
+ */
+export function openImportProgress() {
+  const shown = importJobs().filter((job) => job.background || job.state === "running");
+  if (!shown.length) return;
+  const rows = h("div", { class: "import-progress-list" });
+  const draw = () => {
+    mount(rows, ...shown.map((job) => {
+      const live = importJob(job.id) || job;
+      const fraction = live.state === "done" ? 1 : live.total ? Math.min(1, live.done / live.total) : 0;
+      return h("div", { class: `import-progress-row ${live.state}` },
+        h("div", { class: "title", text: live.title || "A playlist" }),
+        h("div", { class: `subtitle wrap${live.state === "failed" ? " dialog-error" : ""}`, text: importProgressText(live) }),
+        h("div", { class: "import-progress-bar", role: "progressbar", "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": String(Math.round(fraction * 100)) },
+          h("span", { style: { width: `${Math.round(fraction * 100)}%` } })),
+        live.state === "done" && live.playlistId
+          ? h("button", {
+              class: "btn small suggested",
+              text: "Open the playlist",
+              onclick: () => {
+                opened.close();
+                navigate("playlist", { id: live.playlistId });
+              },
+            })
+          : null);
+    }));
+  };
+  for (const job of shown) setImportBackground(job.id, false);
+  const stop = subscribeImports(() => {
+    if (rows.isConnected) draw();
+  });
+  const opened = dialog({
+    title: shown.length === 1 ? "Importing a playlist" : "Importing playlists",
+    body: rows,
+    actions: [{ label: shown.some((job) => (importJob(job.id) || job).state === "running") ? "Background" : "Close", class: "suggested" }],
+    onClose: () => {
+      stop();
+      for (const job of shown) {
+        const live = importJob(job.id);
+        if (!live) continue;
+        if (live.state === "running") setImportBackground(live.id, true);
+        else dismissImport(live.id);
+      }
+    },
+  });
+  draw();
 }
 
 // --- importing song files from this machine --------------------------------
