@@ -8,6 +8,7 @@
 // queue) and the player's own position ticks drive the tight sync, so the two
 // stay within a second or two of each other without re-seeking every poll.
 
+import { markStar } from "../stars.js";
 import {
   h, mount, popover, confirm, toast, fmtDuration, fmtAgo, icon, iconButton, artworkImage, loadingState, skeletonRows,
 } from "../dom.js";
@@ -81,14 +82,7 @@ function starButton(trackId) {
       openFavoriteDialog(trackId);
     },
   });
-  const paint = () => {
-    const rating = favoriteRating(trackId);
-    const favourite = rating != null;
-    button.title = favourite ? `Rating ${Number(rating).toFixed(1)}/5.0` : "Rate favourite";
-    button.setAttribute("aria-pressed", favourite ? "true" : "false");
-    button.style.color = favourite ? "var(--orange)" : "var(--fg4)";
-  };
-  paint();
+  markStar(button, trackId, "var(--fg4)");
   return button;
 }
 function ratingVisual(rating) {

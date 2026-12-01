@@ -377,7 +377,7 @@ def test_search_a_song_and_an_artist_then_play_an_album_through(ui, backend):
     ui.wait_text(".collection-header-title", album, "the album's page never opened", timeout=20)
 
     # Every button the album offers, Play among them.
-    ui.click_xpath("//button[@title='Play these tracks']", "the album's Play")
+    ui.click("button[data-action='play-all']")
 
     wait_sounding(ui, title, seconds)
     state = ui.wait_player(

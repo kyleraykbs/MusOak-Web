@@ -22,6 +22,7 @@ import { lyricsPanel } from "./views/lyrics.js";
 import { session, state, updateSession, preloadAhead } from "./state.js";
 import { openSourcePicker, pickSource, sourceLabel, findSourceDialog } from "./views/sources.js";
 import { withDownloadSlot } from "./offline.js";
+import { isFavourite, markStar } from "./stars.js";
 
 /**
  * How many copies this page keeps in memory at most, played ones included.
@@ -734,6 +735,25 @@ class Player {
 
   current() {
     return this._index >= 0 && this._index < this.queue.length ? this.queue[this._index] : null;
+  }
+
+  /** The songs waiting after the one on, in order. */
+  upcoming() {
+    return this._index >= 0 ? this.queue.slice(this._index + 1) : this.queue.slice();
+  }
+
+  /**
+   * Replace what comes after the song on, leaving it - and what was played
+   * before it - exactly as it is: the song keeps playing, nothing reloads.
+   */
+  setUpcoming(tracks) {
+    const list = (Array.isArray(tracks) ? tracks : []).filter(Boolean);
+    if (this._index < 0 || this._index >= this.queue.length) return false;
+    this.queue = [...this.queue.slice(0, this._index + 1), ...list];
+    this._emit("queue-changed", this.queue);
+    this._prefetch();
+    this.renderBar();
+    return true;
   }
 
   index() {
@@ -1530,15 +1550,15 @@ class Player {
     // --- the star --------------------------------------------------------
     bar.star.style.display = track ? "" : "none";
     if (track) {
-      const starred = Boolean(state.favorites?.has(track.id));
+      const starred = isFavourite(track.id);
       setIcon(bar.star, "star");
       // An icon-only button says what it is to a reader as well as to a
       // pointer: the star had a tooltip and no name, unlike the rest of the bar.
-      setLabel(bar.star, starred ? "Unfavourite" : "Favourite");
+      setLabel(bar.star, "Rate");
       bar.star.setAttribute("aria-pressed", starred ? "true" : "false");
-      // The only state the star has no second icon for: a favourite is filled
-      // in the app's own accent colour, an ordinary one stays quiet.
-      bar.star.style.color = starred ? "var(--orange)" : "";
+      // The same colours as every other star (stars.js): gold for a favourite,
+      // blue for a song only rated.
+      markStar(bar.star, track.id);
     }
 
     // --- transport -------------------------------------------------------

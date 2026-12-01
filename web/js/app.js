@@ -4,6 +4,7 @@
 // Views never touch this file's internals: they register themselves and build
 // into the container they are handed.
 
+import { favouriteChoice, paintStars } from "./stars.js";
 import {
   h, clear, mount, render, dialog, popover, confirm, prompt, toast, fmtAgo, icon, iconOr, iconButton, artworkImage,
 } from "./dom.js";
@@ -1432,6 +1433,7 @@ export async function refreshMe() {
   if (!isSignedIn()) {
     state.user = null;
     state.favorites = new Map();
+    state.favouriteChoices = new Map();
     emit("user-changed", null);
     renderCorner();
     return;
@@ -1458,6 +1460,14 @@ async function refreshFavorites() {
     state.favorites = new Map(
       tracks.map((track) => [String(track.id), normalizeRating(track.rating)])
     );
+    // A song starred before songs were rated has no rating at all: it was
+    // picked as a favourite, and stays one (stars.js) unless its person says.
+    state.favouriteChoices = new Map(
+      tracks.map((track) => {
+        const choice = String(track.favourite || "auto");
+        return [String(track.id), Number(track.rating) <= 0 && choice === "auto" ? "yes" : choice];
+      })
+    );
     emit("favorites-changed", state.favorites);
   } catch {
     /* a guest has none */
@@ -1468,6 +1478,9 @@ function normalizeRating(value) {
   const number = Number(value);
   return Number.isFinite(number) ? Math.min(5, Math.max(0.1, Math.round(number * 10) / 10)) : 5;
 }
+
+// Every star on the page says the same thing the moment a rating changes.
+on("favorites-changed", () => paintStars());
 
 export function favoriteRating(trackId) {
   return state.favorites instanceof Map ? state.favorites.get(String(trackId)) : null;
@@ -1521,27 +1534,45 @@ export function openFavoriteDialog(trackId) {
     value.textContent = `${rating.toFixed(1)}/5.0`;
   });
   const status = h("div", { class: "subtitle", text: "" });
+  // Whether it is a favourite is its own question: by default the songs rated
+  // 4 stars and up are.
+  const choice = h("select", { class: "input favourite-choice", "aria-label": "Favourite" },
+    h("option", { value: "auto", text: "Auto (4★ and up)", selected: favouriteChoice(id) === "auto" }),
+    h("option", { value: "yes", text: "Yes", selected: favouriteChoice(id) === "yes" }),
+    h("option", { value: "no", text: "No", selected: favouriteChoice(id) === "no" }));
   const actions = [{ label: "Cancel" }];
   if (existing != null) actions.push({ label: "Remove rating", class: "destructive", onClick: () => saveFavoriteRating(id, null) });
-  actions.push({ label: existing == null ? "Rate" : "Save", class: "suggested", onClick: () => saveFavoriteRating(id, Number(input.value), status) });
+  actions.push({ label: existing == null ? "Rate" : "Save", class: "suggested", onClick: () => saveFavoriteRating(id, Number(input.value), status, choice.value) });
   dialog({
-    title: existing == null ? "Rate favourite" : "Change rating",
-    body: h("div", { class: "field" }, h("label", { text: "Your rating" }), stage, value, status),
+    title: existing == null ? "Rate this song" : "Change rating",
+    body: h("div", { class: "field" },
+      h("label", { text: "Your rating" }), stage, value,
+      h("label", { class: "favourite-choice-label", text: "Favourite" }), choice,
+      status),
     actions,
   });
 }
 
-async function saveFavoriteRating(trackId, rating, status) {
-  const before = favoriteRating(trackId);
-  if (rating == null) state.favorites.delete(String(trackId));
-  else state.favorites.set(String(trackId), normalizeRating(rating));
+async function saveFavoriteRating(trackId, rating, status, choice = "") {
+  const id = String(trackId);
+  const before = favoriteRating(id);
+  const beforeChoice = favouriteChoice(id);
+  if (!(state.favouriteChoices instanceof Map)) state.favouriteChoices = new Map();
+  if (rating == null) {
+    state.favorites.delete(id);
+    state.favouriteChoices.delete(id);
+  } else {
+    state.favorites.set(id, normalizeRating(rating));
+    if (choice) state.favouriteChoices.set(id, choice);
+  }
   emit("favorites-changed", state.favorites);
   try {
     if (rating == null) await client.removeFavorite(trackId);
-    else await client.addFavorite(trackId, rating);
+    else await client.addFavorite(trackId, rating, choice);
   } catch (error) {
-    if (before == null) state.favorites.delete(String(trackId));
-    else state.favorites.set(String(trackId), before);
+    if (before == null) state.favorites.delete(id);
+    else state.favorites.set(id, before);
+    state.favouriteChoices.set(id, beforeChoice);
     emit("favorites-changed", state.favorites);
     if (status) status.textContent = error?.message || String(error);
     else banner(`could not change that favourite: ${error.message}`, "error");
@@ -1687,6 +1718,7 @@ export function switchServer(url) {
   buildClient();
   state.user = null;
   state.favorites = new Map();
+  state.favouriteChoices = new Map();
   state.online = true;
   emit("user-changed", null);
   renderBrand();
@@ -1830,6 +1862,7 @@ function signOut() {
   updateSession({ token: "" });
   state.user = null;
   state.favorites = new Map();
+  state.favouriteChoices = new Map();
   // Signed out is signed out: the bell's poll has nothing left to ask this
   // account for, and a tab that keeps asking every thirty seconds as a guest is
   // a request nobody is waiting on.

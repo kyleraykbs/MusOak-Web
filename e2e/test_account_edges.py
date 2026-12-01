@@ -207,6 +207,6 @@ def test_a_tagged_file_imported_from_disk_reaches_its_artist(ui, backend, media_
         f"the album row for {album!r}",
     )
     ui.wait_text(".collection-header-title", album, "the album's page never opened", timeout=25)
-    ui.click_xpath("//button[@title='Play these tracks']", "the album's Play")
+    ui.click("button[data-action='play-all']")
     wait_sounding(ui, title, 8)
     ui.assert_no_errors("importing a tagged file and playing it")

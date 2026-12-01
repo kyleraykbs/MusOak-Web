@@ -166,7 +166,7 @@ def _queue_and_open(ui, tracks, backend, token):
         f"//div[contains(@class,'row')][.//div[contains(@class,'title')][normalize-space(.)={json.dumps(playlist_name)}]]",
         "the image playlist row",
     )
-    ui.click("button[title='Play these tracks']")
+    ui.click("button[data-action='play-all']")
     ui.click_tab("Queue")
     return playlist
 

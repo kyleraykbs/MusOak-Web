@@ -1,5 +1,36 @@
 # Decisions
 
+## 2026-12-01 Stars: gold for favourites, blue for rated, painted together
+- Decision: `stars.js` decides every star: a favourite (choice "yes", or "auto"
+  and rated 4+ - a song starred with no rating counts as "yes") is gold, from
+  pale at 4 to deep at 5; rated but not a favourite is blue; unrated is plain.
+  Every star element carries `data-star-track` and is repainted on
+  "favorites-changed", so no star is left showing an old state (stars had been
+  painted once when drawn, and in two different colours - orange in the bar
+  and on friends' pages, yellow in lists). The rating dialog has a "Favourite"
+  dropdown (Auto (4★ and up) / Yes / No). The Favourites page shows favourites,
+  with an "All rated" switch for the rest. On narrow lists the star button
+  gives way to a small, non-clickable star after the artist (shown only when
+  the song is rated); Rate stays in the song menu. The playlist header's
+  buttons sit top right across from the title, or centred above the cover when
+  the header is too narrow for them beside it.
+- Why: Kyle's requests of 2026-12-01.
+- Reversible: yes.
+
+## 2026-12-01 A playlist is shuffled first, keeps the song on, and shuffles into the queue
+- Decision: a playlist's (and Favourites') buttons are Shuffle (the blue one)
+  and Play side by side, and "Shuffle into queue" (green) on the line below; the
+  plain Queue and "Shuffle Queue" buttons are gone. Shuffle keeps the song on
+  playing when it is one of the playlist's (`player.setUpcoming` replaces only
+  what follows it) and otherwise plays the shuffled list from its top. Shuffle
+  into queue keeps the song on whatever it is and shuffles the waiting songs and
+  the list's together, without adding a waiting song twice. Tapping a song in a
+  playlist or Favourites with nothing waiting plays the list shuffled from that
+  song; with songs waiting it is `playOne` as before. Rooms keep their own
+  buttons. Each button's tooltip says exactly what it does.
+- Why: Kyle's requests of 2026-12-01.
+- Reversible: yes.
+
 ## 2026-12-01 Rows consolidate by the list's width; assignments in Manage; rooms hold the card from the join
 - Decision: `.list` is a size container. Under 600px rows tighten (number to
   its digits, grip 26px, round buttons 32px, no spacers, the rating value and

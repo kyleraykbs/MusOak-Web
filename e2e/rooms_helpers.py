@@ -403,10 +403,7 @@ def queue_favourites(ui, room_name):
         "[contains(@class,'clickable')][.//div[contains(@class,'title')]]"
     )
     ui.wait_xpath(row, f"{ui.name}'s favourites never appeared")
-    ui.click_xpath(
-        "//button[@title='Add these tracks to the room queue']",
-        "the list's Queue button",
-    )
+    ui.click("button[data-action='queue-all']")
     ui.click_tab("Rooms")
     wait_room_view(ui, room_name)
     return ui

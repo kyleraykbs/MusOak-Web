@@ -124,7 +124,8 @@ def test_the_same_song_queued_twice_plays_twice(ui, backend, media_factory):
     sign_in_ui(ui, someone)
     open_favourites(ui, 1)
     press(ui, "Play")
-    press(ui, "Queue")
+    # The row's own plus queues the song next: the second copy.
+    ui.click(".list > .row button[title='Queue']")
     open_queue(ui)
     ui.wait(lambda: len(queue_titles(ui)) >= 1, "the queue never held the second copy", timeout=20)
     rows = queue_titles(ui)

@@ -946,7 +946,9 @@ img.art[data-loading="true"] {
 .playlist-import-selector .tab { flex: none; }
 .favourites-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .favourites-actions .btn, .playlist-actions .btn, .playlist-detail-actions .btn { flex: none; }
-.playlist-detail-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+/* Shuffle and Play side by side, and Shuffle into queue on the line below. */
+.playlist-detail-actions { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
+.play-buttons-main { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .room-now-playing-row > .grow { min-width: 0; }
 .room-transport { display: flex; gap: 6px; flex: none; }
 .rooms-section-header { display: flex; align-items: center; gap: 10px; border: 0; padding: 0 0 10px; margin-bottom: 4px; }
@@ -2090,6 +2092,9 @@ span.unverified-mark { display: inline-flex; align-items: center; padding-inline
   /* Favourites repeats the row's own star and rating at its end: one of each
      is enough when the room is short. */
   .row > .favourites-row-actions { display: none; }
+  /* The star button gives way to a small one after the artist. */
+  .row > .track-rating-edit { display: none; }
+  .row .row-subline > .mini-rating { display: inline-flex; }
 }
 
 @container list (max-width: 500px) {
@@ -2098,7 +2103,6 @@ span.unverified-mark { display: inline-flex; align-items: center; padding-inline
 }
 
 @container list (max-width: 380px) {
-  .row > .track-rating-edit { display: none; }
   .row > .btn.round { width: 30px; height: 30px; }
   .row { gap: 4px; padding-inline: 6px; }
 }
@@ -2116,14 +2120,16 @@ span.unverified-mark { display: inline-flex; align-items: center; padding-inline
 }
 .player .btn.muted { color: var(--orange); }
 
-/* A phone has no corner to spare beside the cover: the playlist's own buttons
-   take a row above it instead of floating over it. */
-@media (max-width: 700px), (max-aspect-ratio: 2/3) {
-  .playlist-header { display: flex; flex-direction: column; gap: 12px; }
+/* The playlist's own buttons sit at the top right, across from the title, when
+   the header has room for them beside the cover and the title. When it does
+   not - a phone, a narrow window - they take a row of their own above the
+   cover, centred, rather than floating over it. Measured on the header itself. */
+.playlist-header { container: playlist-header / inline-size; }
+@container playlist-header (max-width: 760px) {
   .playlist-header-management {
     position: static;
-    order: -1;
-    justify-content: flex-start;
+    justify-content: center;
+    margin-bottom: 14px;
   }
   .playlist-header-management .btn { padding: 6px 12px; }
 }
@@ -2135,3 +2141,18 @@ span.unverified-mark { display: inline-flex; align-items: center; padding-inline
 /* What this device holds, under the heading of the list it is about. */
 .queue-panel > .offline-line { padding: 2px 12px 6px; }
 .queue-panel > .subtitle { padding-left: 12px; }
+
+/* The green action: Shuffle into queue. */
+.btn.go {
+  background: var(--green-dim);
+  border-color: var(--green-dim);
+  color: var(--bg0-h);
+  font-weight: 600;
+}
+.btn.go:hover { background: var(--green); border-color: var(--green); color: var(--bg0-h); }
+
+/* The artist line with room for the small star after it; the star only shows
+   when the row is short of room (the container rules above). */
+.row-subline { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.row-subline > :first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row-subline > .mini-rating { display: none; flex: none; align-items: center; color: var(--yellow); }

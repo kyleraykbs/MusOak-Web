@@ -262,3 +262,52 @@ test("a song queued by somebody who is away is marked, on the row and in its wor
   assert.equal(rows[1].subtitle, "queued by Mum (away)");
   assert.equal(rows[0].subtitle, "queued by Kyle");
 });
+
+// Shuffling a playlist keeps the song on playing when it is one of the
+// playlist's; shuffling into the queue keeps it whatever it is and mixes the
+// list into what was waiting; tapping a song with nothing queued shuffles the
+// playlist from that song.
+test("shuffle keeps the song on, shuffles into the queue, and starts from a tapped song", async () => {
+  const { shufflePlaylist, shuffleIntoQueue, playFromPlaylist } = await import("../views/queue.js");
+  const { player } = await import("../player.js");
+  const song = (id) => ({ id, title: id });
+  const saved = { queue: player.queue, index: player._index, inRoom: player.inRoom, setUpcoming: player.setUpcoming, play: player.play, playNow: player.playNow, setContext: player.setContext };
+  const calls = [];
+  player.inRoom = () => false;
+  player.setContext = () => {};
+  player.setUpcoming = (tracks) => { calls.push({ upcoming: tracks.map((t) => t.id) }); player.queue = [...player.queue.slice(0, player._index + 1), ...tracks]; return true; };
+  player.play = (tracks, start) => { calls.push({ play: tracks.map((t) => t.id), start }); };
+  player.playNow = (track) => { calls.push({ now: track.id }); };
+  const first = () => 0;   // shuffleItems with a random of 0 is a fixed order
+  try {
+    const playlist = [song("a"), song("b"), song("c")];
+    // The song on is in the playlist: it stays, the rest come after it.
+    player.queue = [song("x"), song("b")];
+    player._index = 1;
+    shufflePlaylist(playlist, { random: first });
+    assert.deepEqual(calls.at(-1).upcoming?.slice().sort(), ["a", "c"]);
+    // Not in it: the playlist starts afresh.
+    player.queue = [song("z")];
+    player._index = 0;
+    shufflePlaylist(playlist, { random: first });
+    assert.ok(calls.at(-1).play, "a playlist the song on is not part of plays from its top");
+    // Into the queue: what was waiting and the list, shuffled together, once each.
+    player.queue = [song("z"), song("q"), song("a")];
+    player._index = 0;
+    shuffleIntoQueue(playlist, { random: first });
+    assert.deepEqual(calls.at(-1).upcoming.slice().sort(), ["a", "b", "c", "q"]);
+    // Tapping a song with nothing waiting: the playlist, shuffled, from that song.
+    player.queue = [song("z")];
+    player._index = 0;
+    playFromPlaylist(playlist, 2, { random: first });
+    assert.equal(calls.at(-1).play[0], "c");
+    assert.deepEqual(calls.at(-1).play.slice(1).sort(), ["a", "b"]);
+    // With something waiting it is the song now, the queue left behind it.
+    player.queue = [song("z"), song("q")];
+    player._index = 0;
+    playFromPlaylist(playlist, 1, { random: first });
+    assert.deepEqual(calls.at(-1), { now: "b" });
+  } finally {
+    Object.assign(player, { queue: saved.queue, _index: saved.index, inRoom: saved.inRoom, setUpcoming: saved.setUpcoming, play: saved.play, playNow: saved.playNow, setContext: saved.setContext });
+  }
+});

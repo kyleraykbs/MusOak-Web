@@ -26,9 +26,10 @@ import { isSignedIn, state } from "../state.js";
 import { currentRoom } from "../rooms-state.js";
 import * as offline from "../offline.js";
 import { player } from "../player.js";
-import { artistLine, artistLineNode, dragHandle, goToArtistItem, listDrag, playOne, playTracks, providerErrorLines, queueButton, queueNextTracks, queueLastTracks, reportError, shuffleItems } from "./queue.js";
+import { artistLine, artistLineNode, dragHandle, goToArtistItem, listDrag, playFromPlaylist, playOne, playTracks, providerErrorLines, queueButton, queueNextTracks, queueLastTracks, reportError, shuffleIntoQueue, shuffleItems, shufflePlaylist } from "./queue.js";
 import { shareTrack } from "./share.js";
 import { findSourceDialog, unverifiedMark } from "./sources.js";
+import { markStar } from "../stars.js";
 
 registerView({
   id: "playlist",
@@ -120,52 +121,49 @@ export function playButtons(tracks, { withShuffleQueue = true, playlistId = "", 
       h("button", {
         class: "btn suggested",
         text: "Queue",
+        "data-action": "queue-all",
         disabled: empty,
-        title: "Add these tracks to the room queue",
+        title: "Add these songs to your queue in the room, in order.",
         onclick: () => playTracks(list, 0),
       }),
       h("button", {
         class: "btn",
         text: "Shuffle Queue",
         disabled: empty,
-        title: "Add these tracks to the room queue in a random order",
+        title: "Add these songs to your queue in the room, in a random order.",
         onclick: () => playTracks(shuffleItems(list), 0),
       })
     );
     return buttons;
   }
 
+  // Shuffle is the main way in; Play beside it, in order. Underneath, the
+  // list shuffled into whatever is already queued.
   buttons.push(
-    h("button", {
-      class: "btn suggested",
-      text: "Play",
-      disabled: empty,
-      title: "Play these tracks",
-      onclick: () => playTracks(list, 0, { playlistId }),
-    }),
-    h("button", {
-      class: "btn",
-      text: "Shuffle",
-      disabled: empty,
-      title: "Play these tracks in a random order",
-      onclick: () => playTracks(shuffleItems(list), 0, { playlistId }),
-    }),
-    h("button", {
-      class: "btn",
-      text: "Queue",
-      disabled: empty,
-      title: "Add these tracks to the play queue",
-      onclick: () => queueNextTracks(list),
-    })
+    h("div", { class: "play-buttons-main" },
+      h("button", {
+        class: "btn suggested",
+        text: "Shuffle", "data-action": "shuffle-all",
+        disabled: empty,
+        title: "Play these songs in a random order. If the song playing now is one of them, it keeps playing and the rest are shuffled after it. Replaces what was queued.",
+        onclick: () => shufflePlaylist(list, { playlistId }),
+      }),
+      h("button", {
+        class: "btn",
+        text: "Play", "data-action": "play-all",
+        disabled: empty,
+        title: "Play these songs in order, from the first. Replaces what was queued.",
+        onclick: () => playTracks(list, 0, { playlistId }),
+      }))
   );
   if (withShuffleQueue) {
     buttons.push(
       h("button", {
-        class: "btn",
-        text: "Shuffle Queue",
+        class: "btn go",
+        text: "Shuffle into queue", "data-action": "shuffle-into-queue",
         disabled: empty,
-        title: "Add these tracks to the play queue in a random order",
-        onclick: () => queueNextTracks(shuffleItems(list)),
+        title: "Mix these songs in with everything already queued, all in a random order. The song playing now keeps playing, and songs already queued are not added twice.",
+        onclick: () => shuffleIntoQueue(list),
       })
     );
   }
@@ -331,6 +329,17 @@ function fileName(value) {
   return `${cleaned || "song"}.opus`;
 }
 
+/** The small star a narrow row shows after the artist when the song is rated:
+ *  a mark, not a control - the song menu's Rate is where a rating is changed. */
+function miniRating(trackId, rating) {
+  // Always drawn, hidden while the song has nothing to say: a rating given
+  // later shows it without the row being drawn again (stars.js).
+  return markStar(h("span", {
+    class: "mini-rating",
+    "aria-label": rating == null ? "not rated" : `rated ${Number(rating).toFixed(1)} out of 5`,
+  }, icon("star", 11)), trackId);
+}
+
 /** One track in a list: number, artwork, title, artist, rating, time and actions. */
 export function trackRow({ track, position, client, onActivate, menu = [], trailing = null, drag = null }) {
   const rating = favoriteRating(track.id);
@@ -344,7 +353,7 @@ export function trackRow({ track, position, client, onActivate, menu = [], trail
     },
   });
   rate.setAttribute("aria-label", "Edit rating");
-  rate.style.color = rating == null ? "var(--fg4)" : "var(--yellow)";
+  markStar(rate, track.id, "var(--fg4)");
   return h(
     "div",
     {
@@ -358,7 +367,13 @@ export function trackRow({ track, position, client, onActivate, menu = [], trail
     h("span", { class: "time playlist-track-number", text: String(position + 1) }),
     drag,
     artworkTile(client, track.artworkUrl, "small"),
-    h("div", { class: "grow" }, h("div", { class: "title", text: track.title || "" }), artistLineNode(artistLine(track), (track.artistIds || [])[0])),
+    h("div", { class: "grow" },
+      h("div", { class: "title", text: track.title || "" }),
+      // The artist, and - only when the row is short of room, where it takes
+      // the place of the star button - a small star beside it (see theme.css).
+      h("div", { class: "row-subline" },
+        artistLineNode(artistLine(track), (track.artistIds || [])[0]),
+        miniRating(track.id, rating))),
     // A loose match: the warning, and the way to say whether it is right.
     unverifiedMark(track),
     rating != null ? h("span", { class: "time track-rating-value", text: `${Number(rating).toFixed(1)}/5.0` }) : null,
@@ -532,7 +547,7 @@ async function appendPlaylistRows(list, tracks, client, mine) {
       position,
       client,
       drag: handle,
-      onActivate: () => playOne(tracks, position, { playlistId: activeId }),
+      onActivate: () => playFromPlaylist(tracks, position, { playlistId: activeId }),
       menu: trackMenu(track, [{ label: "Remove from playlist", onClick: () => removeEntry(position) }], {
         playlistId: activeId,
       }),
@@ -592,7 +607,7 @@ function keptTrackRow(tracks, track, position) {
     track,
     position,
     client: null,
-    onActivate: () => playOne(tracks, position, { playlistId: activeId }),
+    onActivate: () => playFromPlaylist(tracks, position, { playlistId: activeId }),
     menu: [
       { label: "Play", onClick: () => playOne(tracks, position, { playlistId: activeId }) },
       { label: "Queue", onClick: () => queueNextTracks([track]) },
@@ -617,6 +632,9 @@ function header(client, playlist, tracks, { offline = false } = {}) {
   return h(
     "div",
     { class: "card collection-header playlist-header" },
+    // First, so that when there is no room beside the title it sits above the
+    // cover rather than over it; with room it is placed at the top right.
+    mine ? management : null,
     h(
       "div",
       { class: "collection-header-row" },
@@ -633,7 +651,6 @@ function header(client, playlist, tracks, { offline = false } = {}) {
         h("div", { class: "subtitle", text: trackCountLine(tracks) })
       )
     ),
-    mine ? management : null,
     mine ? visibilityControl(playlist) : null,
     h(
       "div",

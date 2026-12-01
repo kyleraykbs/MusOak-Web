@@ -372,8 +372,12 @@ export class Client {
     return this.get("/api/v1/me/favorites").then((payload) => payload?.tracks || []);
   }
 
-  addFavorite(trackId, rating = 5) {
-    return this.post("/api/v1/me/favorites", { trackId, rating: Number(rating) });
+  /** Rate a song; `favourite` - "auto", "yes" or "no" - says whether it is a
+   *  favourite, and is left as it was when not given. */
+  addFavorite(trackId, rating = 5, favourite = "") {
+    const body = { trackId, rating: Number(rating) };
+    if (favourite) body.favourite = favourite;
+    return this.post("/api/v1/me/favorites", body);
   }
 
   removeFavorite(trackId) {

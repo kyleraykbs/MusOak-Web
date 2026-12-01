@@ -247,6 +247,61 @@ export function playOne(tracks, position = 0, { playlistId = "" } = {}) {
   player.playNow(track);
 }
 
+/**
+ * Shuffle a playlist. When the song playing is one of its songs it keeps
+ * playing and the rest are shuffled behind it; otherwise the shuffled list
+ * starts from its top.
+ */
+export function shufflePlaylist(tracks, { playlistId = "", random = Math.random } = {}) {
+  const list = Array.from(tracks || []);
+  if (!list.length) return;
+  const on = player.current?.();
+  const onId = String(on?.id || "");
+  if (!player.inRoom?.() && onId && list.some((track) => String(track.id) === onId)) {
+    player.setContext({ playlistId: playlistId || "" });
+    player.setUpcoming(shuffleItems(list.filter((track) => String(track.id) !== onId), random));
+    return;
+  }
+  playTracks(shuffleItems(list, random), 0, { playlistId });
+}
+
+/**
+ * Shuffle a list into the queue: what was already waiting and these songs,
+ * all shuffled together, after the song on. A song already waiting is not
+ * added twice. With nothing on, the shuffled list simply plays.
+ */
+export function shuffleIntoQueue(tracks, { random = Math.random } = {}) {
+  const list = Array.from(tracks || []);
+  if (!list.length) return;
+  if (player.inRoom?.() || !player.current?.()) {
+    playTracks(shuffleItems(list, random), 0);
+    return;
+  }
+  const waiting = player.upcoming();
+  const have = new Set(waiting.map((track) => String(track.id)));
+  have.add(String(player.current()?.id || ""));
+  const added = list.filter((track) => !have.has(String(track.id)));
+  player.setUpcoming(shuffleItems([...waiting, ...added], random));
+}
+
+/**
+ * What tapping a song in a playlist does: with nothing queued, the playlist
+ * plays shuffled, starting on that song; with songs queued it is the song
+ * that plays now, the queue left behind it (playOne). In a room it is the
+ * room's.
+ */
+export function playFromPlaylist(tracks, position = 0, { playlistId = "", random = Math.random } = {}) {
+  const list = Array.from(tracks || []);
+  const track = list[Math.max(0, Math.min(position, list.length - 1))];
+  if (!track) return;
+  if (player.inRoom?.() || player.upcoming().length) {
+    playOne(list, position, { playlistId });
+    return;
+  }
+  const rest = list.filter((_, at) => at !== position);
+  playTracks([track, ...shuffleItems(rest, random)], 0, { playlistId });
+}
+
 /** Add a list immediately after the song currently playing. */
 export function queueNextTracks(tracks) {
   player.playNext(Array.from(tracks || []));
