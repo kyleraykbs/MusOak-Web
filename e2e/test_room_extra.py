@@ -552,3 +552,44 @@ def test_a_room_with_one_speaker_keeps_everyone_elses_device_quiet(host, guest, 
     guest.wait(lambda: _muted(guest) or None, "answering 'with the speaker' did not mute the device")
     for page in (host, guest):
         page.assert_no_errors("a room with one speaker")
+
+
+def test_a_rooms_shuffle_keeps_the_song_on_and_shuffle_into_queue_mixes(host, guest, backend, media_factory):
+    """In a room the playlist buttons are for your room queue: Shuffle puts the
+    list, shuffled, in place of what you had waiting - never touching the song
+    that is on - and Shuffle into queue mixes the list into what you had."""
+    scene = open_scene(host, guest, backend, media_factory, host_tracks=4, guest_tracks=1, seconds=60)
+    token = scene.host_member.token
+    member_id = host.member_id() or ""
+    queue_favourites(host, scene.name)
+    wait_playing(host, backend, scene.room_id, token, "the room never started")
+
+    def mine():
+        room = api_room(backend, scene.room_id, token) or {}
+        host_id = room.get("host")
+        return room, [item.get("title") for item in (room.get("queues") or {}).get(host_id) or []]
+
+    room, before = mine()
+    on = current_item(room).get("title")
+    assert on and len(before) == 4, f"the host's queue = {before}"
+
+    host.click_tab("Favourites")
+    host.click("button[data-action='shuffle-all']")
+
+    def shuffled():
+        room, titles = mine()
+        if current_item(room).get("title") != on:
+            raise AssertionError(f"Shuffle changed the song on: {current_item(room).get('title')!r}, was {on!r}")
+        waiting = [title for title in titles if title != on]
+        return waiting if len(waiting) == 3 and on not in waiting else None
+
+    waiting = wait_for(shuffled, "Shuffle never put the shuffled list in place", timeout=15)
+    assert sorted(waiting) == sorted(title for title in before if title != on), waiting
+
+    # Shuffle into queue: nothing new to add, and still the song on stays.
+    host.click("button[data-action='shuffle-into-queue']")
+    time.sleep(2)
+    room, titles = mine()
+    assert current_item(room).get("title") == on, "Shuffle into queue changed the song on"
+    assert sorted(t for t in titles if t != on) == sorted(waiting), f"Shuffle into queue added a song twice: {titles}"
+    host.assert_no_errors("a room's shuffle buttons")

@@ -154,7 +154,7 @@ function paint() {
           renderResults();
         },
       }),
-      ...playButtons(visible, { withShuffleQueue: false })
+      ...playButtons(visible)
     );
     mount(
       results,

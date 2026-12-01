@@ -116,24 +116,40 @@ export function playButtons(tracks, { withShuffleQueue = true, playlistId = "", 
   const list = Array.from(tracks || []);
   const empty = !list.length;
   const buttons = [];
+  // In a room the same three, for your queue in the room: the room decides
+  // what plays, so nothing here plays it - it is all queueing.
   if (inRoom() && !offline) {
     buttons.push(
-      h("button", {
-        class: "btn suggested",
-        text: "Queue",
-        "data-action": "queue-all",
-        disabled: empty,
-        title: "Add these songs to your queue in the room, in order.",
-        onclick: () => playTracks(list, 0),
-      }),
-      h("button", {
-        class: "btn",
-        text: "Shuffle Queue",
-        disabled: empty,
-        title: "Add these songs to your queue in the room, in a random order.",
-        onclick: () => playTracks(shuffleItems(list), 0),
-      })
+      h("div", { class: "play-buttons-main" },
+        h("button", {
+          class: "btn go",
+          text: "Shuffle",
+          "data-action": "shuffle-all",
+          disabled: empty,
+          title: "Replace the songs waiting in your room queue with these, in a random order. The song playing now keeps playing.",
+          onclick: () => shufflePlaylist(list, { playlistId }),
+        }),
+        h("button", {
+          class: "btn",
+          text: "Queue",
+          "data-action": "queue-all",
+          disabled: empty,
+          title: "Add these songs to your queue in the room, in order.",
+          onclick: () => playTracks(list, 0),
+        }))
     );
+    if (withShuffleQueue) {
+      buttons.push(
+        h("button", {
+          class: "btn suggested",
+          text: "Shuffle into queue",
+          "data-action": "shuffle-into-queue",
+          disabled: empty,
+          title: "Mix these songs in with everything you already queued in the room, all in a random order. Your song playing now keeps playing, and songs you already queued are not added twice.",
+          onclick: () => shuffleIntoQueue(list),
+        })
+      );
+    }
     return buttons;
   }
 

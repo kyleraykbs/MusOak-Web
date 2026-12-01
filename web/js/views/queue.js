@@ -23,6 +23,7 @@ import {
   clear as clearRoom,
   currentRoom,
   enqueue,
+  enqueueMany as enqueueManyRoom,
   isAway,
   myQueue,
   nameOf,
@@ -255,6 +256,10 @@ export function playOne(tracks, position = 0, { playlistId = "" } = {}) {
 export function shufflePlaylist(tracks, { playlistId = "", random = Math.random } = {}) {
   const list = Array.from(tracks || []);
   if (!list.length) return;
+  if (currentRoom()) {
+    run(() => shuffleRoomPlaylist(list, random));
+    return;
+  }
   const on = player.current?.();
   const onId = String(on?.id || "");
   if (!player.inRoom?.() && onId && list.some((track) => String(track.id) === onId)) {
@@ -273,7 +278,11 @@ export function shufflePlaylist(tracks, { playlistId = "", random = Math.random 
 export function shuffleIntoQueue(tracks, { random = Math.random } = {}) {
   const list = Array.from(tracks || []);
   if (!list.length) return;
-  if (player.inRoom?.() || !player.current?.()) {
+  if (currentRoom()) {
+    run(() => shuffleIntoRoomQueue(list, random));
+    return;
+  }
+  if (!player.current?.()) {
     playTracks(shuffleItems(list, random), 0);
     return;
   }
@@ -282,6 +291,43 @@ export function shuffleIntoQueue(tracks, { random = Math.random } = {}) {
   have.add(String(player.current()?.id || ""));
   const added = list.filter((track) => !have.has(String(track.id)));
   player.setUpcoming(shuffleItems([...waiting, ...added], random));
+}
+
+/**
+ * In a room: your waiting songs give way to these, shuffled. The song that is
+ * on is the room's and plays to its end whoever queued it - clearing your
+ * queue never stops it - and if it is one of these songs it is not queued
+ * again behind itself.
+ */
+async function shuffleRoomPlaylist(list, random = Math.random) {
+  const room = currentRoom();
+  if (!room) return;
+  const onTrack = String(room.current?.item?.trackId || "");
+  if (myQueue(room).length) await clearRoom();
+  const songs = shuffleItems(list.filter((track) => String(track.id) !== onTrack), random);
+  if (songs.length) await enqueueManyRoom(songs);
+  toast(`Shuffled ${songs.length} song(s) into your room queue`);
+}
+
+/**
+ * In a room: add the songs not already in your room queue, then shuffle your
+ * whole room queue together - your song that is on, if one is, stays first.
+ */
+async function shuffleIntoRoomQueue(list, random = Math.random) {
+  const before = currentRoom();
+  if (!before) return;
+  const have = new Set(myQueue(before).map((item) => String(item.trackId)));
+  const added = list.filter((track) => !have.has(String(track.id)));
+  if (added.length) await enqueueManyRoom(added);
+  const room = currentRoom();
+  if (!room) return;
+  const mine = myQueue(room);
+  const playing = String(room.current?.item?.id || "");
+  const on = mine.filter((item) => String(item.id) === playing);
+  const rest = shuffleItems(mine.filter((item) => String(item.id) !== playing), random);
+  const order = [...on, ...rest].map((item) => item.id);
+  if (order.length > 1) await reorderRoom(order);
+  toast(added.length ? `Shuffled ${added.length} song(s) into your room queue` : "Shuffled your room queue");
 }
 
 /**
