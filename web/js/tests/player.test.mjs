@@ -4299,3 +4299,46 @@ test("a song that could not be fetched never plays the song before it", () => {
     });
   }
 });
+
+// In a room the lock screen's card belongs to the room: it stays while the room
+// is paused, between songs and with nothing on, with no time limit, and goes
+// when the page leaves the room. Outside a room a pause still lets it go.
+test("a room keeps the lock screen's card until the page leaves it", (t) => {
+  const saved = { silent: player._silent, room: player._room, audio: player.audio, timer: player._holdTimer, wanted: player._playingWanted };
+  t.after(() => {
+    if (player._holdTimer > 0) clearTimeout(player._holdTimer);
+    player._silent = saved.silent;
+    player._room = saved.room;
+    player.audio = saved.audio;
+    player._holdTimer = saved.timer;
+    player._playingWanted = saved.wanted;
+  });
+  player.audio = null;
+  player._playingWanted = false;
+  // The bar is drawn elsewhere; this is about the session.
+  const renderBar = player.renderBar;
+  player.renderBar = () => {};
+  t.after(() => { player.renderBar = renderBar; });
+  const silent = { paused: true, loop: false, plays: 0, pauses: 0 };
+  silent.play = () => { silent.paused = false; silent.plays += 1; return Promise.resolve(); };
+  silent.pause = () => { silent.paused = true; silent.pauses += 1; };
+  player._silent = silent;
+
+  player.setRoom({ roomId: "r1", name: "Kitchen" });
+  player.pause();
+  assert.equal(silent.paused, false, "a paused room keeps the card");
+  assert.equal(player._holdTimer, -1, "with no time limit");
+  player._releaseSessionHold();
+  assert.equal(silent.paused, false, "nothing on the element: the room still holds it");
+  player._stopAudio();
+  assert.equal(silent.paused, false, "a room with nothing on keeps it too");
+
+  player.clearRoom();
+  assert.equal(silent.paused, true, "leaving the room lets it go");
+
+  // Outside a room, a pause is still a pause.
+  player._holdSession();
+  assert.equal(silent.paused, false);
+  player.pause();
+  assert.equal(silent.paused, true, "outside a room a pause lets the card go");
+});

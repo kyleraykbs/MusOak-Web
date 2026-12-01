@@ -1,5 +1,19 @@
 # Decisions
 
+## 2026-12-01 In a room the lock screen's card stays until the page leaves the room
+- Decision: while `player._room` is set, the silent session hold has no time
+  limit (`_holdTimer = -1`) and is not let go by a pause, a load that will not
+  play, a stopped element or a song nobody can fetch: `_releaseSessionHold`
+  keeps it unless the room's song is actually sounding on the element, and
+  `pause()`, `_stopAudio()` and a non-autoplay `_load` start it instead of
+  releasing it. `clearRoom()` releases it (force). With nothing on, the card
+  shows the room's name ("MusOak room"). Outside rooms nothing changed.
+- Why: Kyle saw the card drop in rooms "after long enough" - the hold let go
+  after SESSION_HOLD_MAX_MS (2 min) of waiting, and on every room pause - and
+  asked that "if in a room it should always keep the musoak card even if paused
+  or not playing". He confirmed the card is fine outside rooms.
+- Reversible: yes.
+
 ## 2026-12-01 Loose matches carry a warning, ask while they play, and imports are gone through at the end
 - Decision: a track with `unverified` gets a yellow warning in song lists (and
   the player's own queue, and room rows - answerable there only by whoever

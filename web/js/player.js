@@ -922,7 +922,11 @@ class Player {
     this._playingWanted = false;
     this._resumeWhenReady = false;
     this._wantResume(false);
-    this._releaseSessionHold();
+    // In a room the card stays while the room is paused (see _roomKeepsCard):
+    // the silent player takes over before the song stops, so the session is
+    // never empty. Anywhere else a pause lets the card go, as it always has.
+    if (this._room) this._holdSession();
+    else this._releaseSessionHold();
     this.audio?.pause();
   }
 
@@ -1265,6 +1269,10 @@ class Player {
 
   clearRoom() {
     this._room = null;
+    // Out of the room: the card was being kept for it, and goes with it unless
+    // a song of this page's own is playing.
+    if (!this._playingWanted) this._releaseSessionHold({ force: true });
+    this._mediaMetadataFor = undefined;
     this.renderBar();
   }
 
@@ -1721,7 +1729,8 @@ class Player {
     // session of its own. Start the hold before the pause, not after it: the
     // pause is reported in the same task, and a session with no playing element
     // between the two calls is a session a phone may already have dropped.
-    if (autoplay) this._holdSession();
+    // In a room the card is kept whether or not this load plays.
+    if (autoplay || this._room) this._holdSession();
     else this._releaseSessionHold();
     if (audio.src) audio.pause();
     this._emit("track-changed", track);
@@ -2961,7 +2970,9 @@ class Player {
     this._playingWanted = false;
     this._resumeWhenReady = false;
     this._betweenSongs = false;
-    this._releaseSessionHold();
+    // A room with nothing on still has its card (see _roomKeepsCard).
+    if (this._room) this._holdSession();
+    else this._releaseSessionHold();
     // Nothing to play is not something to retry: the wait a load just armed is
     // for a track that turned out not to exist.
     this._wantResume(false);
@@ -3086,10 +3097,16 @@ class Player {
     const silent = this._silentPlayer();
     if (!silent) return;
     silent.loop = true;
-    // Asked for again is held for longer; not asked for again, it lets go.
-    clearTimeout(this._holdTimer);
-    this._holdTimer = setTimeout(() => this._releaseSessionHold(), SESSION_HOLD_MAX_MS);
-    this._holdTimer?.unref?.();   // a test runner's process is not kept open for it
+    // Asked for again is held for longer; not asked for again, it lets go -
+    // except in a room, where the card is kept for as long as this page is in
+    // it (see _roomKeepsCard).
+    if (this._holdTimer > 0) clearTimeout(this._holdTimer);
+    if (!this._room) {
+      this._holdTimer = setTimeout(() => this._releaseSessionHold(), SESSION_HOLD_MAX_MS);
+      this._holdTimer?.unref?.();   // a test runner's process is not kept open for it
+    } else {
+      this._holdTimer = -1;   // held, with no time limit
+    }
     if (!silent.paused) return;
     try {
       const playing = silent.play();
@@ -3145,9 +3162,24 @@ class Player {
     return this._holdBlocked ? "blocked" : "untested";
   }
 
+  /**
+   * Whether a room is keeping the lock screen's card: in a room the card is the
+   * room's, and stays - paused, between songs, with nothing queued, waiting on
+   * a song nobody can fetch - until this page leaves it. Only a song actually
+   * sounding on the element may take over from the silent player there.
+   */
+  _roomKeepsCard() {
+    return Boolean(this._room) && !(this.audio && !this.audio.paused && !this._loading);
+  }
+
   /** Stop the silent loop once the real element has the session again. */
-  _releaseSessionHold() {
-    clearTimeout(this._holdTimer);
+  _releaseSessionHold({ force = false } = {}) {
+    if (!force && this._roomKeepsCard()) {
+      // In a room nothing else is holding the card right now: keep holding it.
+      if (!this._silent || this._silent.paused) this._holdSession();
+      return;
+    }
+    if (this._holdTimer > 0) clearTimeout(this._holdTimer);
     this._holdTimer = 0;
     this._holdArmed = false;
     const silent = this._silent;
@@ -3267,7 +3299,8 @@ class Player {
     );
     const metadataKey = between
       ? "\u0000musoak"
-      : track ? [track.id, track.title, artistLine(track), track.album, track.artworkUrl].join("\u0000") : "";
+      : track ? [track.id, track.title, artistLine(track), track.album, track.artworkUrl].join("\u0000")
+        : this._room ? `\u0000room\u0000${this._room.name || ""}` : "";
     if (this._mediaMetadataFor === metadataKey) return;
     this._mediaMetadataFor = metadataKey;
     if (between) {
@@ -3282,6 +3315,19 @@ class Player {
       return;
     }
     if (!track) {
+      // In a room with nothing on, the card is the room's: its name, so the
+      // lock screen still says where this phone is listening.
+      if (this._room) {
+        const page = typeof location === "undefined" ? "" : location.href;
+        const icon = page ? new URL("icon.png", page).href : "";
+        session.metadata = new MediaMetadata({
+          title: this._room.name || "Room",
+          artist: "MusOak room",
+          album: "",
+          artwork: icon ? [{ src: icon, sizes: "1080x1080" }] : [],
+        });
+        return;
+      }
       session.metadata = null;
       return;
     }
