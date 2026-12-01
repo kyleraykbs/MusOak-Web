@@ -1239,8 +1239,41 @@ class Player {
       : null;
     const changed = this._room?.roomId !== next?.roomId ||
       this._room?.hostPlayback !== next?.hostPlayback;
+    const entering = Boolean(next) && this._room?.roomId !== next.roomId;
     this._room = next;
-    if (changed) this.renderBar();
+    if (next) this._roomHold = null;
+    // From the moment a page is in a room the card is the room's (see
+    // _roomKeepsCard): held now, before the room has played anything.
+    if (entering && this._roomKeepsCard()) this._holdSession();
+    if (changed) {
+      this._mediaMetadataFor = undefined;
+      this.renderBar();
+    }
+  }
+
+  /**
+   * Start the room's lock-screen card at the tap that joins it.
+   *
+   * A phone lets a page start audio only in answer to a tap, and the silent
+   * player that holds the card is audio: joining is the tap, so the card is
+   * started there - before the server has even answered - and the room keeps
+   * it from then until the page leaves. `cancelRoomHold` lets it go again when
+   * the join did not happen.
+   */
+  holdForRoom(name = "") {
+    this._roomHold = { name: String(name || "") };
+    this._unlockSilent();
+    this._holdSession();
+    this._mediaMetadataFor = undefined;
+    this._syncMediaMetadata(this.current());
+  }
+
+  cancelRoomHold() {
+    if (this._room || !this._roomHold) return;
+    this._roomHold = null;
+    if (!this._playingWanted) this._releaseSessionHold({ force: true });
+    this._mediaMetadataFor = undefined;
+    this._syncMediaMetadata(this.current());
   }
 
   /** Replace the host's local queue projection without reloading the song in
@@ -1269,6 +1302,7 @@ class Player {
 
   clearRoom() {
     this._room = null;
+    this._roomHold = null;
     // Out of the room: the card was being kept for it, and goes with it unless
     // a song of this page's own is playing.
     if (!this._playingWanted) this._releaseSessionHold({ force: true });
@@ -3101,7 +3135,7 @@ class Player {
     // except in a room, where the card is kept for as long as this page is in
     // it (see _roomKeepsCard).
     if (this._holdTimer > 0) clearTimeout(this._holdTimer);
-    if (!this._room) {
+    if (!this._room && !this._roomHold) {
       this._holdTimer = setTimeout(() => this._releaseSessionHold(), SESSION_HOLD_MAX_MS);
       this._holdTimer?.unref?.();   // a test runner's process is not kept open for it
     } else {
@@ -3169,7 +3203,7 @@ class Player {
    * sounding on the element may take over from the silent player there.
    */
   _roomKeepsCard() {
-    return Boolean(this._room) && !(this.audio && !this.audio.paused && !this._loading);
+    return Boolean(this._room || this._roomHold) && !(this.audio && !this.audio.paused && !this._loading);
   }
 
   /** Stop the silent loop once the real element has the session again. */
@@ -3300,7 +3334,7 @@ class Player {
     const metadataKey = between
       ? "\u0000musoak"
       : track ? [track.id, track.title, artistLine(track), track.album, track.artworkUrl].join("\u0000")
-        : this._room ? `\u0000room\u0000${this._room.name || ""}` : "";
+        : (this._room || this._roomHold) ? `\u0000room\u0000${(this._room || this._roomHold).name || ""}` : "";
     if (this._mediaMetadataFor === metadataKey) return;
     this._mediaMetadataFor = metadataKey;
     if (between) {
@@ -3317,11 +3351,12 @@ class Player {
     if (!track) {
       // In a room with nothing on, the card is the room's: its name, so the
       // lock screen still says where this phone is listening.
-      if (this._room) {
+      const room = this._room || this._roomHold;
+      if (room) {
         const page = typeof location === "undefined" ? "" : location.href;
         const icon = page ? new URL("icon.png", page).href : "";
         session.metadata = new MediaMetadata({
-          title: this._room.name || "Room",
+          title: room.name || "Room",
           artist: "MusOak room",
           album: "",
           artwork: icon ? [{ src: icon, sizes: "1080x1080" }] : [],

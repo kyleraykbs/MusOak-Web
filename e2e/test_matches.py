@@ -123,3 +123,41 @@ def test_an_imports_unsettled_songs_wait_on_the_card_for_somebody(ui, backend):
     ui.wait(lambda: ui.js("return document.querySelector('.import-card').hidden") is True or None,
             "the card outlived the songs it was keeping")
     ui.assert_no_errors("an import's songs to go through")
+
+
+@pytest.mark.slow
+def test_a_phone_keeps_room_for_song_names_and_assignments_can_be_undone(ui, backend, media_factory):
+    member = make_member(backend, media_factory, prefix="longsongname", tracks=2, seconds=40)
+    first = member.tracks[0]
+    # A source picked by hand is an assignment.
+    status, answer = backend.post(f"/api/v1/tracks/{first['trackId']}/sources", {
+        "provider": "e2e-slow", "providerTrackId": "e2e-picked-1", "title": first["track"]["title"],
+    }, token=member.token)
+    assert status == 200, f"picking a source answered {status}: {answer!r}"
+    sign_in_ui(ui, member)
+    ui.driver.set_window_size(390, 844)
+    try:
+        ui.click_tab("Favourites")
+        ui.wait(lambda: ui.count(".list .row .title") >= 2 or None, "the favourites never listed")
+        widths = ui.js("return [...document.querySelectorAll('.list > .row .grow .title')].map((el) => el.getBoundingClientRect().width)")
+        assert widths and min(widths) >= 110, f"song names are squeezed to {widths}px on a phone"
+        ui.screenshot("phone-rows")
+
+        # The song that had its source picked offers to choose again from its menu.
+        ui.click(f".list > .row[data-track-id='{first['trackId']}'] button[title='More actions']")
+        ui.wait_xpath("//*[contains(@class,'popover')]//*[normalize-space(.)='Choose a different source…']",
+                      "the menu never offered to choose the source again")
+        ui.key("escape")
+
+        ui.click_tab("Manage")
+        ui.wait(lambda: ui.count(".assignment-row") == 1 or None, "Manage never listed the assignment")
+        assert "You picked" in ui.text(".assignment-row")
+        assert ui.count(".assignment-row button[data-action='assignment-edit']") == 1
+        ui.screenshot("assignments")
+        ui.click(".assignment-row button[data-action='assignment-reset']")
+        wait_for(lambda: _track(backend, member.token, first["trackId"]).get("unverified") is True,
+                 "Reset never put the warning back")
+        ui.wait(lambda: ui.count(".assignment-row") == 0 or None, "the reset song is still listed")
+    finally:
+        ui.driver.set_window_size(1440, 914)
+    ui.assert_no_errors("a phone's rows and the assignments")

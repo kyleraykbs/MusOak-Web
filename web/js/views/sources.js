@@ -25,7 +25,7 @@ import { platformFilter, enabledPlatforms } from "../platforms.js";
  * from making somebody type it. The handle comes back so the caller can take
  * the question down again when it stops being about anything.
  */
-export function findSourceDialog(track, { onDone, onClose, query = "" } = {}) {
+export function findSourceDialog(track, { onDone, onClose, query = "", intro = "" } = {}) {
   const client = currentClient();
   if (!client || !track?.id) return;
 
@@ -150,7 +150,7 @@ export function findSourceDialog(track, { onDone, onClose, query = "" } = {}) {
       "div",
       { class: "find-source" },
       h("p", {
-        text: `\u201c${track.title || "This song"}\u201d has no source that can be played. Search the platforms and pick the one it is.`,
+        text: intro || `\u201c${track.title || "This song"}\u201d has no source that can be played. Search the platforms and pick the one it is.`,
       }),
       filterRow,
       h("div", { class: "find-source-toolbar" }, input, h("button", { class: "btn", text: "Search", onclick: run })),

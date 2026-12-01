@@ -179,7 +179,7 @@ function openPanel() {
   const mode = h(
     "select",
     { class: "input", title: "Where the people in the room are listening from" },
-    h("option", { value: "hybrid", text: "Ask each person", selected: true }),
+    h("option", { value: "hybrid", text: "Hybrid", selected: true }),
     h("option", { value: "speaker", text: "One room, one speaker" }),
     h("option", { value: "remote", text: "Everyone on their own device" })
   );
@@ -430,12 +430,21 @@ function askPassword(room, { password = "", error = "" } = {}) {
 async function join(roomId, password, name) {
   const client = currentClient();
   if (!client) throw new Error("choose a server first");
-  const room = await enterRoom({
-    client,
-    roomId,
-    password,
-    onLeave: () => player.clearRoom(),
-  });
+  // The lock screen's card starts here, inside the tap that joins: a phone lets
+  // a page start audio only in answer to one (see player.holdForRoom).
+  player.holdForRoom(name);
+  let room;
+  try {
+    room = await enterRoom({
+      client,
+      roomId,
+      password,
+      onLeave: () => player.clearRoom(),
+    });
+  } catch (error) {
+    player.cancelRoomHold();
+    throw error;
+  }
   // The player's room - and its transport hooks - are set by the room module
   // itself, so that a reload which restores a room gets them too.
   toast(`joined ${room.name || name}`);

@@ -1,5 +1,24 @@
 # Decisions
 
+## 2026-12-01 Rows consolidate by the list's width; assignments in Manage; rooms hold the card from the join
+- Decision: `.list` is a size container. Under 600px rows tighten (number to
+  its digits, grip 26px, round buttons 32px, no spacers, the rating value and
+  favourites' repeated star hidden), under 500px the length goes, under 380px
+  the star button goes (the menu keeps Rate). The song menu offers "Choose a
+  different source..." for `checked`/`unverified` songs. Manage has "Song
+  assignments" with Edit (the source search, with clips) and Reset. Room modes
+  read "Hybrid" / "One room, one speaker" / "Everyone on their own device", and
+  each room dropdown has its label above it ("Playback control:", "Room mode:",
+  "I am:", "My songs:"). The lock-screen hold starts at the Join tap
+  (`player.holdForRoom`, cancelled if the join fails) and lasts until the page
+  leaves the room. Clear queue sits on the Queue heading's line. The shell's
+  height is the visual viewport's times its scale, so pinch-zoom no longer
+  lifts the player bar.
+- Why: Kyle's requests and screenshots of 2026-12-01 (crowded phone rows,
+  "always" keep the card in rooms "from the second you join", labels, Hybrid,
+  Clear queue's empty strip, the bar rising on pinch-zoom).
+- Reversible: yes.
+
 ## 2026-12-01 In a room the lock screen's card stays until the page leaves the room
 - Decision: while `player._room` is set, the silent session hold has no time
   limit (`_holdTimer = -1`) and is not let go by a pause, a load that will not

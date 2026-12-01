@@ -9,6 +9,7 @@ import { currentClient, registerView, requireLogin, banner, toast } from "../app
 import { h, mount, popover, confirm, icon, iconButton, artworkImage, loadingState } from "../dom.js";
 import { artistLine, openEditUploadDialog, openTrackPicker, openUploadDialog, trackMatch } from "./upload.js";
 import { trackMenu } from "./playlist.js";
+import { findSourceDialog } from "./sources.js";
 import { playTracks } from "./queue.js";
 
 /** The last render: what a refresh and a finished walk write into. */
@@ -518,6 +519,7 @@ export function render(container, params = {}) {
     },
   });
 
+  const assignments = h("div", { class: "assignment-list" });
   mount(
     container,
     duplicatesBox,
@@ -529,8 +531,16 @@ export function render(container, params = {}) {
       search,
       bar,
       list
+    ),
+    h(
+      "div",
+      { class: "upload-list-section assignments-section" },
+      h("div", { class: "section-title", text: "Song assignments" }),
+      h("p", { class: "subtitle", text: "Songs you picked a source for, or said a match was right. Edit picks another; Reset puts the warning back so the song asks again." }),
+      assignments
     )
   );
+  loadAssignments(assignments);
 
   panel = {
     list,
@@ -554,6 +564,76 @@ export function render(container, params = {}) {
 
 export function refresh() {
   if (panel) load(panel);
+  const assignments = document.querySelector?.(".assignment-list");
+  if (assignments) loadAssignments(assignments);
+}
+
+/**
+ * The songs whose source this person settled, each with Edit (choose another,
+ * with clips) and Reset (the warning back; the song still plays from it).
+ */
+async function loadAssignments(target) {
+  const active = client();
+  if (!active || !target) return;
+  mount(target, loadingState("Loading your assignments…"));
+  let rows;
+  try {
+    rows = await active.myAssignments();
+  } catch (error) {
+    if (error?.status === 401) {
+      mount(target, h("p", { class: "subtitle", text: "Sign in to see the songs you assigned." }));
+      return;
+    }
+    mount(target, h("p", { class: "subtitle dialog-error", text: error?.message || String(error) }));
+    return;
+  }
+  if (!target.isConnected) return;
+  if (!rows.length) {
+    mount(target, h("p", { class: "subtitle", text: "Nothing yet. When you pick a source for a song, or say a match is right, it is listed here." }));
+    return;
+  }
+  const again = () => loadAssignments(target);
+  mount(target, h("div", { class: "list" }, rows.map((row) => {
+    const track = row.track || {};
+    const source = [row.sourceTitle, (row.sourceArtists || []).join(", ")].filter(Boolean).join(" \u2014 ");
+    return h(
+      "div",
+      { class: "row assignment-row", "data-track": track.id || "" },
+      h("div", { class: "grow" },
+        h("div", { class: "title", text: track.title || "A song" }),
+        h("div", { class: "subtitle", text: artistLine(track.artists) }),
+        h("div", { class: "subtitle assignment-source", text: `${row.reason === "picked" ? "You picked" : "You confirmed"}: ${source}${row.provider ? ` (${row.provider})` : ""}` })),
+      h("div", { class: "assignment-actions" },
+        h("button", {
+          class: "btn small",
+          "data-action": "assignment-edit",
+          text: "Edit",
+          title: "Choose a different source for this song",
+          onclick: () => findSourceDialog(track, {
+            query: [track.title, (track.artists || [])[0]].filter(Boolean).join(" "),
+            intro: `Pick the recording \u201c${track.title || "this song"}\u201d should play.`,
+            onDone: again,
+          }),
+        }),
+        h("button", {
+          class: "btn small",
+          "data-action": "assignment-reset",
+          text: "Reset",
+          title: "Put the warning back: the song keeps playing from this source and asks again",
+          onclick: async () => {
+            try {
+              await active.resetTrackSource(track.id, row.variantId);
+            } catch (error) {
+              if (error?.status === 401) requireLogin();
+              else banner(error?.message || String(error), "error");
+              return;
+            }
+            toast(`\u201c${track.title || "The song"}\u201d will ask again.`);
+            again();
+          },
+        }))
+    );
+  })));
 }
 
 registerView({

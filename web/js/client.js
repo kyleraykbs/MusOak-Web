@@ -272,6 +272,18 @@ export class Client {
     return this.post(`/api/v1/tracks/${encodeURIComponent(trackId)}/verify`, { correct: Boolean(correct) });
   }
 
+  /** The songs whose source the caller settled - picked by hand or said a
+   *  match was right - and that still play from it. */
+  myAssignments() {
+    return this.get("/api/v1/me/assignments").then((payload) => payload?.assignments || []);
+  }
+
+  /** Undo a settled source: the song keeps playing from it, with the warning
+   *  back. Answers with the track. */
+  resetTrackSource(trackId, variantId) {
+    return this.post(`/api/v1/tracks/${encodeURIComponent(trackId)}/reset`, { variantId });
+  }
+
   associateSource(trackId, candidate) {
     const body = {
       provider: candidate.provider,

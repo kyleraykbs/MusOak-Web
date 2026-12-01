@@ -196,7 +196,7 @@ function controlsPicker(room) {
 /** What each kind of room is called where the host picks it, and how a member
  *  is told which one they are in. */
 const MODES = [
-  { value: "hybrid", pick: "Ask each person where they are", says: "some here, some elsewhere" },
+  { value: "hybrid", pick: "Hybrid", says: "hybrid" },
   { value: "speaker", pick: "One room, one speaker", says: "one room, one speaker" },
   { value: "remote", pick: "Everyone on their own device", says: "everyone on their own device" },
 ];
@@ -240,7 +240,7 @@ function mySettings(room) {
     : h(
         "label",
         { class: "room-me-field" },
-        h("span", { class: "subtitle", text: "I am" }),
+        h("span", { class: "room-field-label", text: "I am:" }),
         h(
           "select",
           {
@@ -256,7 +256,7 @@ function mySettings(room) {
   const keep = h(
     "label",
     { class: "room-me-field" },
-    h("span", { class: "subtitle", text: "My songs" }),
+    h("span", { class: "room-field-label", text: "My songs:" }),
     h(
       "select",
       {
@@ -291,8 +291,8 @@ function header(room) {
     mine
       ? h("div", { class: "room-header-policy" },
           h("div", { class: "subtitle", text: headcount(room) }),
-          controlsPicker(room),
-          modePicker(room))
+          h("label", { class: "room-me-field" }, h("span", { class: "room-field-label", text: "Playback control:" }), controlsPicker(room)),
+          h("label", { class: "room-me-field" }, h("span", { class: "room-field-label", text: "Room mode:" }), modePicker(room)))
       : h("div", { class: "subtitle", text: `${headcount(room)} · ${policy}` }),
     mySettings(room)
   );
@@ -428,27 +428,22 @@ function votes(room, current) {
 function queues(room) {
   const mine = myQueue(room);
   const whole = room.masterQueue || [];
-  const section = sectionBlock("Queue", "room-queue");
+  // Clear sits on the heading's own line, across from it: a row of its own was
+  // a strip of empty card above the lists.
+  const section = h("section", { class: "card room-queue" },
+    panelHeading("Queue", "", h("button", {
+      class: "btn small room-queue-clear",
+      text: "Clear queue",
+      title: "Drop everything from your queue",
+      disabled: !mine.length,
+      onclick: () => act(() => clearRoomQueue()),
+    })));
   // A phone shows the room's order alone, so say where your own songs went.
   // The queue button is what opens them, and it is the one control that is
   // always on the screen: this used to name a "popout queue" that no part of
   // the app has ever had.
   section.appendChild(
     h("div", { class: "room-queue-hint", text: "Your own songs are in the Queue \u2014 the button at the bottom of the screen." })
-  );
-  section.appendChild(
-    h(
-      "div",
-      { class: "room-queue-clear room-queue-clear-action" },
-      h("span", { class: "grow" }),
-      h("button", {
-        class: "btn small",
-        text: "Clear queue",
-        title: "Drop everything from your queue",
-        disabled: !mine.length,
-        onclick: () => act(() => clearRoomQueue()),
-      })
-    )
   );
   // Both lists, side by side, the way the Queue page shows them: your songs and
   // the room's own play order. There is no toggle to forget, since neither list

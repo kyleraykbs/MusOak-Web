@@ -968,8 +968,7 @@ img.art[data-loading="true"] {
 .provider-playlist-more-row { min-height: 40px; align-items: center; }
 .room-votes { padding: 0 4px 6px; }
 .room-vote-buttons { border: 0; padding: 6px 0; gap: 6px; }
-.room-queue-clear { border: 0; padding: 0 0 6px; }
-.room-queue-clear-action { display: flex; justify-content: flex-end; }
+.room-queue .panel-heading .room-queue-clear { flex: none; }
 .avatar-fallback { display: inline-flex; align-items: center; justify-content: center; color: var(--fg3); font-weight: 600; }
 .share-song-placeholder { display: inline-flex; align-items: center; justify-content: center; color: var(--fg4); }
 .social-row-copy { min-width: 0; }
@@ -1651,9 +1650,10 @@ body:has(.drawer:not([hidden])) .player-bar > .btn[title="Open the room"] { disp
 /* This person's own settings in a room: two labelled dropdowns that sit side
    by side and stack when there is no room for both. */
 .room-me { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-top: 10px; }
-.room-me-field { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1 1 280px; }
-.room-me-field > .subtitle { flex: none; }
-.room-me-field > select { min-width: 0; flex: 1 1 auto; }
+/* Each dropdown with its label above it. */
+.room-me-field { display: flex; flex-direction: column; align-items: stretch; gap: 4px; min-width: 0; flex: 1 1 240px; }
+.room-field-label { color: var(--fg4); font-size: 12.5px; }
+.room-me-field > select { min-width: 0; width: 100%; }
 /* Somebody whose connection dropped: they and the songs they queued are kept,
    and greyed. The title loses its who-queued-it colour with the rest, and a
    button on the row - the host's Drop - stays as plain as any other. */
@@ -2066,3 +2066,44 @@ span.unverified-mark { display: inline-flex; align-items: center; padding-inline
   border-radius: 999px; background: var(--yellow); color: var(--bg0);
   font-size: 12px; font-weight: 700; line-height: 20px; text-align: center;
 }
+
+/* A list that is short of width consolidates its rows, so the title keeps the
+   room: measured on the list itself rather than the screen, because a phone, a
+   narrow window and the queue drawer are all the same problem. The number and
+   the grip move in close, the buttons tighten, and what is also elsewhere -
+   the rating (the menu has it), the length - steps out first. Wider than this,
+   nothing changes. */
+.list { container: list / inline-size; }
+
+@container list (max-width: 600px) {
+  .row { gap: 6px; padding-inline: 8px; }
+  .row > .time:first-child,
+  .row > .playlist-track-number { width: auto; min-width: 1.4em; font-size: 12px; text-align: right; }
+  .btn.drag-handle { min-width: 26px; padding: 0 2px; }
+  .row > .btn.round { width: 32px; height: 32px; font-size: 15px; }
+  .row > .btn + .btn,
+  .row > .time + .btn,
+  .row > .time + .btn + .btn,
+  .row > .grow + .btn { margin-left: 0; }
+  .row > .track-rating-value { display: none; }
+  .row .art.small { width: 30px; height: 30px; }
+  /* Favourites repeats the row's own star and rating at its end: one of each
+     is enough when the room is short. */
+  .row > .favourites-row-actions { display: none; }
+}
+
+@container list (max-width: 500px) {
+  /* The length: the first .time is the row's number, any later one is not. */
+  .row > .time:not(:first-child):not(.playlist-track-number) { display: none; }
+}
+
+@container list (max-width: 380px) {
+  .row > .track-rating-edit { display: none; }
+  .row > .btn.round { width: 30px; height: 30px; }
+  .row { gap: 4px; padding-inline: 6px; }
+}
+
+/* Song assignments, in Manage. */
+.assignment-row { flex-wrap: wrap; }
+.assignment-source { white-space: normal; }
+.assignment-actions { display: flex; gap: 6px; flex: none; }

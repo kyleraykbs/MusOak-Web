@@ -28,7 +28,7 @@ import * as offline from "../offline.js";
 import { player } from "../player.js";
 import { artistLine, artistLineNode, dragHandle, goToArtistItem, listDrag, playOne, playTracks, providerErrorLines, queueButton, queueNextTracks, queueLastTracks, reportError, shuffleItems } from "./queue.js";
 import { shareTrack } from "./share.js";
-import { unverifiedMark } from "./sources.js";
+import { findSourceDialog, unverifiedMark } from "./sources.js";
 
 registerView({
   id: "playlist",
@@ -258,7 +258,27 @@ export function trackMenu(track, extra = [], { playlistId = "" } = {}) {
   // name alone cannot name one.
   const artist = goToArtistItem(track);
   if (artist) items.push(artist);
+  // A song whose source was ever in question - matched loosely, a file of the
+  // wrong length, or picked by hand - can have it chosen again at any time,
+  // warning or not.
+  if (track.checked || track.unverified) items.push(chooseSourceItem(track));
   return [...items, ...extra];
+}
+
+/** "Choose a different source…": the search, with a clip of each result, and
+ *  the pick attached in place of what the song had. */
+export function chooseSourceItem(track) {
+  return {
+    label: "Choose a different source…",
+    onClick: () => findSourceDialog(track, {
+      query: [track.title, (track.artists || [])[0]].filter(Boolean).join(" "),
+      intro: `Pick the recording \u201c${track.title || "this song"}\u201d should play.`,
+      onDone: () => {
+        track.unverified = false;
+        refreshCurrent();
+      },
+    }),
+  };
 }
 
 /**

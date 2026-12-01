@@ -452,12 +452,16 @@ async function restoreRoom() {
     forgetRoom();
     return;
   }
+  // The card starts with the tap that said yes (see player.holdForRoom).
+  const { player } = await import("./player.js");
+  player.holdForRoom(saved.name || "");
   try {
     await enterRoom({ client, roomId: saved.roomId, password: saved.password || "" });
     // The click that said yes is also the way in, the way joining from the
     // Rooms list is: the page follows the room it just put you in.
     navigate("room");
   } catch (error) {
+    player.cancelRoomHold();
     forgetRoom();
     banner(error && error.message ? error.message : "could not rejoin the room you were in", "error");
   }
@@ -723,7 +727,12 @@ function fitShellToViewport() {
   const app = document.getElementById("app");
   if (!app || typeof window === "undefined") return;
   const view = window.visualViewport;
-  const height = view ? view.height : window.innerHeight;
+  // Pinch-zooming shrinks the visual viewport by the zoom: a shell sized to
+  // that rode up the screen and left dead space under the player. Its height
+  // times the scale is what the screen shows at no zoom - the browser's chrome
+  // and the keyboard still taken off, which is what this is for.
+  const scale = view && Number(view.scale) > 0 ? Number(view.scale) : 1;
+  const height = view ? view.height * scale : window.innerHeight;
   app.style.height = `${Math.round(height)}px`;
 }
 
