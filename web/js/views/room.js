@@ -33,6 +33,7 @@ import {
   autoVoteCurrent,
   updateSettings,
   isHost,
+  leavingEndsRoom,
   isAway,
   kickMember,
   updateMe,
@@ -781,17 +782,27 @@ if (typeof document !== "undefined") subscribe(askPlaceIfNeeded);
  */
 export async function askWhereToLeave(client, room) {
   const places = await listeningPlaces({ client, roomId: room.roomId });
-  if (places <= 1) return "everywhere";
+  const ends = leavingEndsRoom(room);
+  if (places <= 1 && !ends) return "everywhere";
   return new Promise((resolve) => {
     let answer = null;
+    const name = room.name || "the room";
+    // The host leaving ends the room for everybody, so they are asked first -
+    // and, on more than one device, offered to leave just this one instead.
+    const intro = ends
+      ? (places > 1
+        ? `You are the host, listening in ${places} places. Leave on this device and carry on on the ${places > 2 ? "others" : "other"}, or end the room for everyone?`
+        : "You are the host: leaving ends the room for everyone in it.")
+      : `You are listening to this room in ${places} places. Leave it on this device and carry on listening on the ${places > 2 ? "others" : "other"}, or leave it everywhere?`;
+    const actions = [{ label: "Cancel" }];
+    if (places > 1) actions.push({ id: "leave-here", label: "Leave on this device", onClick: () => { answer = "here"; } });
+    actions.push(ends
+      ? { id: "leave-everywhere", label: "End the room", class: "destructive", onClick: () => { answer = "everywhere"; } }
+      : { id: "leave-everywhere", label: "Leave on all devices", class: "destructive", onClick: () => { answer = "everywhere"; } });
     dialog({
-      title: `Leave “${room.name || "the room"}”?`,
-      body: h("p", { class: "dialog-intro", text: `You are listening to this room in ${places} places. Leave it on this device and carry on listening on the ${places > 2 ? "others" : "other"}, or leave it everywhere?` }),
-      actions: [
-        { label: "Cancel" },
-        { id: "leave-here", label: "Leave on this device", onClick: () => { answer = "here"; } },
-        { id: "leave-everywhere", label: "Leave on all devices", class: "destructive", onClick: () => { answer = "everywhere"; } },
-      ],
+      title: ends ? `End \u201c${name}\u201d?` : `Leave \u201c${name}\u201d?`,
+      body: h("p", { class: "dialog-intro", text: intro }),
+      actions,
       onClose: () => resolve(answer),
     });
   });

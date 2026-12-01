@@ -85,42 +85,31 @@ def test_the_same_song_queued_twice_plays_twice_in_the_room(host, guest, backend
         page.assert_no_errors("a room with the same song queued twice")
 
 
-def test_the_room_carries_on_when_its_host_leaves(host, guest, backend, media_factory):
-    """The host walks out; the room is either still playing for the guest or over.
+def test_the_room_ends_when_its_host_leaves(host, guest, backend, media_factory):
+    """The host walks out, and the room ends for everybody in it.
 
-    Both are defensible; a frozen page is not. What is asserted is that the
-    remaining member's page says which it is, and that nothing threw while the
-    room changed hands (or ended).
+    The host is asked first - leaving ends it for everyone - and the guest's
+    page says what happened rather than sitting in a room that is gone.
     """
     scene = open_scene(host, guest, backend, media_factory, host_tracks=1, guest_tracks=1, seconds=8)
     queue_favourites(host, scene.name)
     wait_playing(host, backend, scene.room_id, scene.host_member.token, "the room never started")
 
     host.click_xpath("//button[contains(@title, 'Leave')]", "the room's Leave")
+    host.click_xpath("//*[contains(@class,'dialog')]//button[normalize-space(.)='End the room']", "End the room")
 
-    # The room is either gone from the server or still there: both are read
-    # from the server, and the guest's page has to agree with neither hanging.
-    def settled():
-        room = api_room(backend, scene.room_id, scene.guest_member.token)
-        return room or "gone"
+    def gone():
+        status, _ = backend.get(f"/api/v1/rooms/{scene.room_id}", token=scene.guest_member.token)
+        return status == 404 or None
 
-    outcome = wait_for(settled, "the room never settled after the host left", timeout=20)
-    if outcome == "gone":
-        guest.wait(
-            lambda: guest.has(".empty") or "room" in (guest.text("body") or "").lower() or None,
-            "the guest's page says nothing about the room ending",
-            timeout=15,
-        )
-    else:
-        # Somebody is still in it: the guest must hear it, not sit paused.
-        guest.wait(
-            lambda: _sounding_title(guest) or None,
-            "the room outlived its host and the guest stopped hearing it",
-            timeout=25,
-        )
+    wait_for(gone, "the room outlived its host leaving", timeout=20)
+    guest.wait(
+        lambda: "host ended the room" in (guest.text("body") or "") or None,
+        "the guest's page never said the host ended the room",
+        timeout=20,
+    )
     for page in (host, guest):
-        page.assert_no_errors("the host leaving a room")
-
+        page.assert_no_errors("the host ending a room")
 
 def test_a_member_whose_copy_vanished_does_not_stop_the_room(host, guest, backend, media_factory):
     """One member's file is gone from the server: the room still moves on.
@@ -237,10 +226,15 @@ def test_a_member_keeps_playing_in_a_room_offline_and_resyncs(host, guest, backe
             """
             window.__e2eOffline = !arguments[0];
             if (!window.__e2eRealFetch) window.__e2eRealFetch = window.fetch;
-            window.fetch = function (...args) {
-              if (window.__e2eOffline) return Promise.reject(new TypeError("offline"));
-              return window.__e2eRealFetch.apply(this, args);
-            };
+            // Offline, requests are refused; back online, the page's own fetch
+            // is put back. A wrapper left in place calls the real fetch with
+            // this script's sandbox as `this`, which Firefox refuses ("'fetch'
+            // called on an object that does not implement interface Window"):
+            // every request after "reconnecting" failed, and the page stayed
+            // offline - the test's failure, not the app's.
+            window.fetch = window.__e2eOffline
+              ? function () { return Promise.reject(new TypeError("offline")); }
+              : window.__e2eRealFetch;
             Object.defineProperty(navigator, "onLine", {
               configurable: true,
               get() { return !window.__e2eOffline; },

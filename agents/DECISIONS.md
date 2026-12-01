@@ -1,5 +1,18 @@
 # Decisions
 
+## 2026-12-01 The offline room test's own fake offline broke reconnecting
+- Decision: `test_a_member_keeps_playing_in_a_room_offline_and_resyncs` puts
+  the page's real `fetch` back when it goes online, instead of leaving its
+  wrapper in place. The wrapper was made in WebDriver's sandbox and called the
+  real fetch with the sandbox as `this`, which Firefox refuses ("'fetch' called
+  on an object that does not implement interface Window"): every request after
+  "reconnecting" failed, the app marked itself offline again, and the room's
+  song sat loaded and paused. The app's reconnect was never the fault. The host
+  is asked before a Leave that ends the room ("End the room"), and a closed
+  room says why.
+- Why: Kyle asked why that test failed; it had failed on every run.
+- Reversible: yes.
+
 ## 2026-12-01 Stars: gold for favourites, blue for rated, painted together
 - Decision: `stars.js` decides every star: a favourite (choice "yes", or "auto"
   and rated 4+ - a song starred with no rating counts as "yes") is gold, from

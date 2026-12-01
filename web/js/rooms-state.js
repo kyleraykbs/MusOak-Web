@@ -237,6 +237,8 @@ export function normalizeSnapshot(raw) {
     roomId: str(room.id),
     name: str(room.name),
     host: str(room.host),
+    // The member the room belongs to, when they are in it.
+    owner: str(room.owner),
     controls: room.controls === CONTROLS_EVERYONE ? CONTROLS_EVERYONE : CONTROLS_HOST,
     mode: normalizeMode(room.mode),
     autoSkip: Boolean(room.autoSkip),
@@ -519,6 +521,15 @@ export function needsPlace(state) {
 /** Whether one member may pause, skip or seek here. */
 export function mayDrive(state, memberId) {
   return state.controls === CONTROLS_EVERYONE || state.host === str(memberId);
+}
+
+/** Whether this page's leaving would end the room for everybody: it leads the
+ *  room and is not only standing in for an owner who is away. */
+export function leavingEndsRoom(state) {
+  const me = str(state && state.me);
+  if (!me || me !== str(state && state.host)) return false;
+  const owner = str(state && state.owner);
+  return !owner || owner === me;
 }
 
 /** Whether this member is the room's host: who may pause, skip or seek. */
@@ -921,7 +932,7 @@ function onMessage(connection, message) {
   };
   const mine = !event.roomId || !connection.state.roomId || event.roomId === connection.state.roomId;
   if (type === EVENTS.roomClosed && mine) {
-    closeRoom("the room was closed");
+    closeRoom(str(message.data && message.data.reason) || "the room was closed");
     return;
   }
   // This member has left - and this page is still here, so it was done from

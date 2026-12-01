@@ -118,12 +118,3 @@ output, which is the first thing to change. Until then:
     go build -tags e2e -o /tmp/musoakd-e2e ./cmd/musoakd      # in ../musoak
     go build -o /tmp/musoak-web-e2e ./cmd/musoak-web          # here
     nix run .#e2e -- --musoakd /tmp/musoakd-e2e --musoak-web /tmp/musoak-web-e2e ...
-
-## A member coming back online in a room flaps, 2026-11-30
-
-`e2e/test_room_extra.py::test_a_member_keeps_playing_in_a_room_offline_and_resyncs`
-fails, and did at 633892a (before the 2026-11-30 work), so it is older than that:
-after the page is put back online the bar alternates between two of the room's
-songs and the element restarts at about 1.4 s each time, so the song the room is
-on never gets going. Not looked into. The rest of `test_rooms.py`,
-`test_room_extra.py`, `test_panels.py` and `test_boot.py` pass.

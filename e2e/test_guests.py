@@ -143,10 +143,11 @@ def test_leaving_a_room_from_one_of_two_devices_asks_which(host, guest, backend,
     wait_for(lambda: places() == [2], f"the server never counted two devices again: {places()}")
     wait_room_view(guest, name)
     guest.click_xpath(leave, "Leave")
-    guest.click_xpath(f"{DIALOG}//button[normalize-space(.)='Leave on all devices']", "Leave on all devices")
+    # This account made the room, so leaving everywhere ends it for everyone.
+    guest.click_xpath(f"{DIALOG}//button[normalize-space(.)='End the room']", "End the room")
     host.wait(lambda: not host.has(".room-queue") or None,
-              "the other device carried on in a room its member had left", timeout=20)
-    host.wait(lambda: "another device" in (host.text(".empty") or "") or None,
+              "the other device carried on in a room its host had ended", timeout=20)
+    host.wait(lambda: "host ended the room" in (host.text(".empty") or "") or None,
               "the other device never said why it is out of the room")
     for page in (host, guest):
         page.assert_no_errors("leaving a room from one of two devices")

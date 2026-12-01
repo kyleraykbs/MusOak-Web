@@ -17,6 +17,7 @@ import {
   mayDrive,
   isHost,
   isAway,
+  leavingEndsRoom,
   kickMember,
   updateMe,
   meIn,
@@ -1779,4 +1780,14 @@ test("a room transition uses the shared playback pipeline", async (t) => {
     data: { current: { item: second, positionMs: 0, atMs: Date.now(), started: true, paused: false, durationMs: 30000 } },
   });
   assert.ok(await waitFor(() => player.plays.length === 2), "the member moves to the next song");
+});
+
+// The host leaving ends the room, unless they are standing in for its owner.
+test("leaving ends the room only for its host, and not for a stand-in", () => {
+  const room = (me, host, owner) => ({ me, host, owner });
+  assert.equal(leavingEndsRoom(room("a", "a", "a")), true, "the owner leading it");
+  assert.equal(leavingEndsRoom(room("a", "a", "")), true, "a host whose owner has gone");
+  assert.equal(leavingEndsRoom(room("b", "b", "a")), false, "a stand-in while the owner is away");
+  assert.equal(leavingEndsRoom(room("b", "a", "a")), false, "a member who does not lead it");
+  assert.equal(normalizeSnapshot({ id: "r", owner: "a" }).owner, "a");
 });
