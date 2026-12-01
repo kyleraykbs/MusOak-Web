@@ -4193,3 +4193,37 @@ test("an unlock does not stop a hold that is running, and a refused hold says so
     Object.assign(player, { _silent: saved.silent, _silentUnlocked: saved.unlocked, _holdBlocked: saved.blocked, _holdTimer: saved.timer });
   }
 });
+
+// A room's follower listens for the player's state changing and, finding the
+// element stopped, asks for the play. During a load the element is stopped for
+// as long as the file takes, so a play that announced itself every time it was
+// asked for was an event that caused its own next asking, for ever.
+test("a play asked for twice during one load is announced once", () => {
+  const saved = {
+    queue: player.queue, loading: player._loading, resumeWhenReady: player._resumeWhenReady,
+    playingWanted: player._playingWanted, stateEvent: player._stateEvent, holdSession: player._holdSession,
+  };
+  let said = 0;
+  try {
+    player.queue = [track("loading")];
+    player._loading = true;
+    player._resumeWhenReady = false;
+    player._playingWanted = false;
+    player._stateEvent = () => { said += 1; };
+    player._holdSession = () => {};
+    assert.equal(player.wantsPlay(), false, "a load that was told not to play does not mean to");
+    player.resume();
+    assert.equal(said, 1, "the press is a change, and is said");
+    assert.equal(player.wantsPlay(), true, "the player means to play, though its element is stopped");
+    player.resume();
+    player.resume();
+    assert.equal(said, 1, "asking again changes nothing and says nothing");
+  } finally {
+    player.queue = saved.queue;
+    player._loading = saved.loading;
+    player._resumeWhenReady = saved.resumeWhenReady;
+    player._playingWanted = saved.playingWanted;
+    player._stateEvent = saved.stateEvent;
+    player._holdSession = saved.holdSession;
+  }
+});

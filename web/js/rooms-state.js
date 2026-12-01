@@ -950,6 +950,7 @@ export function followWithPlayer(playbackPlayer) {
     status: "",
     syncing: false,
     pending: false,
+    reruns: 0,
   };
   for (const event of ["position", "state-changed", "track-changed"]) {
     const off = playbackPlayer.on?.(event, requestSync);
@@ -995,6 +996,14 @@ function stopTicker(target) {
   target.timer = 0;
 }
 
+/** How many follow steps may run back to back, each set off by an event that
+ *  landed during the one before. The events are the player's, and the player's
+ *  events are also what a step's own actions raise: a step that keeps setting
+ *  itself off would otherwise run for ever without the browser getting a turn
+ *  between two of them - no timer, no network, no paint - which is the page
+ *  the browser offers to stop. Past this the ticker has the next step. */
+const FOLLOW_RERUNS = 3;
+
 /** Ask for one follow step; ticks that overlap collapse into one. */
 function requestSync() {
   const running = plugin;
@@ -1004,6 +1013,11 @@ function requestSync() {
     running.pending = true;
     return;
   }
+  running.reruns = 0;
+  runSync(running);
+}
+
+function runSync(running) {
   running.syncing = true;
   Promise.resolve()
     .then(() => followRoom(running))
@@ -1011,10 +1025,10 @@ function requestSync() {
     .finally(() => {
       if (plugin !== running) return;
       running.syncing = false;
-      if (running.pending) {
-        running.pending = false;
-        requestSync();
-      }
+      if (!running.pending) return;
+      running.pending = false;
+      running.reruns += 1;
+      if (running.reruns <= FOLLOW_RERUNS) runSync(running);
     });
 }
 
@@ -1119,6 +1133,13 @@ async function followRoom(running) {
   const onTrack = player.current()?.id === trackId;
   const media = player.state() || {};
   const now = Date.now();
+  // Whether this member is playing is the player's intent while a file is on
+  // its way: the element is stopped then, holding the song before, and reading
+  // it says "paused" about a player that is about to play. A member who has
+  // moved on to the next song ahead of the room is in exactly that state.
+  const playing = media.loading && typeof player.wantsPlay === "function"
+    ? Boolean(player.wantsPlay())
+    : !player.isPaused();
   const answer = decide({
     state: room,
     current,
@@ -1126,7 +1147,7 @@ async function followRoom(running) {
     loaded: onTrack && running.loadedItemId === itemId,
     loading: onTrack && Boolean(media.loading || media.buffering),
     loadLabel: onTrack ? player.downloadLabel?.() || "" : "",
-    playing: !player.isPaused(),
+    playing,
     autoplay: Boolean(current.started) && !current.paused,
     localPositionMs: player.positionMs?.() || 0,
     measuredMs: player.measuredDurationMs?.() || 0,
@@ -1164,13 +1185,21 @@ async function followRoom(running) {
     case "wait":
     case "pause":
       setStatus(running, "");
-      if (!player.isPaused()) player.pause();
+      // The intent again, not the element: a load that is going to play is
+      // stopped by this too, or the room's pause is lost on a member whose next
+      // file had not landed yet and their song starts into a paused room.
+      if (playing || !player.isPaused()) player.pause();
       return;
     case "resume": {
       // The one hint that turns "the room is stuck" into "click once".
       const held = answer.blocked ? blockedHint(player) : "";
       setStatus(running, held);
-      if (player.hasEnded?.()) player.seek(answer.positionMs ?? positionMs(room, Date.now()));
+      // A file that ran out is put back where the room is before it is played
+      // - but only the room's own song: a member already on the next one has
+      // an element that still reads "ended" for the song they left, and the
+      // room's position in *that* song is not a place in this one.
+      const onRoomItem = str(player.current()?.roomItemId || itemId) === itemId;
+      if (onRoomItem && player.hasEnded?.()) player.seek(answer.positionMs ?? positionMs(room, Date.now()));
       player.resume();
       return;
     }

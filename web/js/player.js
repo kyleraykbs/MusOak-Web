@@ -934,10 +934,15 @@ class Player {
     // restarts the fetch, throws away the position this load was given, and
     // leaves the play to land long after the gesture that asked for it.
     if (this._loading) {
+      // Said once: a caller that asks again while the same load is still
+      // waiting has changed nothing, and an event for it is how a room's
+      // follower - which listens for exactly this event, and asks for the play
+      // when it finds the element stopped - once asked for ever.
+      const news = !this._resumeWhenReady || !this._playingWanted;
       this._resumeWhenReady = true;
       this._playingWanted = true;
       this._holdSession();
-      this._stateEvent();
+      if (news) this._stateEvent();
       return;
     }
     if (!this.audio || !this.audio.src) {
@@ -1134,6 +1139,13 @@ class Player {
 
   isPaused() {
     return !this.audio || this.audio.paused;
+  }
+
+  /** Whether this player means to be playing, which is not what the element is
+   *  doing: while the next file is on its way the element is stopped, still
+   *  holding the song before it, and the player is not paused. */
+  wantsPlay() {
+    return Boolean(this._playingWanted || this._resumeWhenReady);
   }
 
   /** Whether the browser is holding playback until this page is touched. */

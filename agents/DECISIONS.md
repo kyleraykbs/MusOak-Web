@@ -1,5 +1,20 @@
 # Decisions
 
+## 2026-11-30 A room's follower reads the player's intent during a load, and cannot run for ever
+- Decision: while the player is loading, `followRoom` takes "playing" from
+  `player.wantsPlay()` (the intent) instead of the element, which is stopped and
+  still holding the song before. `player.resume()` during a load raises
+  `state-changed` only when it changed something. A file that ran out is seeked
+  back to the room's position only when it is the room's own item. And
+  `requestSync` runs at most `FOLLOW_RERUNS` (3) steps back to back from events
+  that landed mid-step; after that the 500 ms ticker has the next one.
+- Why: a member who moved to the next song ahead of the room, with that song's
+  file not here yet, read as "paused", so the follower asked for a play; the
+  play announced itself, the follower heard it and asked again, all in
+  microtasks. The page froze at the song change ("this page is slowing down")
+  and the download it was waiting for could never land.
+- Reversible: yes.
+
 ## 2026-11-20 Songs are levelled down to -14 LUFS from the server's measurement
 - Decision: the server measures each stored file once (ffmpeg ebur128, on
   download and import, and an hourly backlog pass) and sends it as

@@ -1281,6 +1281,121 @@ test("a pause pressed after a song change reaches this member", async (t) => {
   assert.ok(await waitFor(() => player.paused === false), "and its play starts the member again");
 });
 
+// The freeze at a song change, heard as "the room got stuck" and seen as the
+// browser offering to stop the page. The member moves on by itself the moment
+// its file ends, so for up to a second the room still names the song it left.
+// The real player answers a play asked for during a load by saying its state
+// changed; the follow step heard that, ran again, found the element still
+// stopped (the next file was not here yet) and asked for the play again - with
+// nothing in between that let the browser do anything else, the download of
+// the next song included.
+test("a next song still loading at the change is waited for, not asked for in a loop", async (t) => {
+  t.after(closeRoom);
+  const player = new FakePlayer();
+  // The real player's surface during a load: the element holds the song that
+  // just ended and reads paused, the intent says playing, and a play asked for
+  // there is announced.
+  player.deferLoad = true;
+  player.resumes = 0;
+  player.wanted = false;
+  player.wantsPlay = () => player.wanted;
+  const play = player.playRoomTrack.bind(player);
+  player.playRoomTrack = (track, options = {}) => {
+    player.wanted = options.autoplay !== false;
+    player.ended = player.plays.length > 0;   // the old element, still in hand
+    return play(track, options);
+  };
+  player.resume = () => {
+    player.resumes += 1;
+    if (player.resumes > 500) throw new Error("the follow step is asking for a play in a loop");
+    player.wanted = true;
+    if (player.loading) player.emit("state-changed");
+    else player.paused = false;
+  };
+  const first = item("a1", "first", KYLE);
+  const second = item("b1", "second", SAM);
+  const room = {
+    ...BASE_ROOM,
+    current: { item: first, positionMs: 0, atMs: Date.now(), started: true, paused: false, durationMs: 30000 },
+    queues: { [KYLE]: [first], [SAM]: [second] },
+    masterQueue: [first, second],
+  };
+  const client = fakeClient({ room, memberId: SAM });
+  t.after(followWithPlayer(player));
+  await enterRoom({ client, roomId: "room-1", rejoin: true });
+  assert.ok(await waitFor(() => player.plays.length === 1 && player.current()?.id === first.trackId));
+  // The first song's file lands and plays.
+  player.loading = false;
+  player.paused = false;
+  player.emit("state-changed");
+
+  // The room's clock reaches the end of the song and this member's file runs
+  // out with it: they move to the next song, whose file is not here yet.
+  const socket = client.calls.sockets[0];
+  player.ended = true;
+  player.paused = true;
+  socket.onEvent({
+    type: "playback", roomId: "room-1", seq: 2,
+    data: { current: { item: first, positionMs: 30000, atMs: Date.now(), started: true, paused: false, durationMs: 30000 } },
+  });
+  assert.ok(await waitFor(() => player.plays.length === 2), "the member advanced locally");
+  // The room's own beat still names the song they left, more than once.
+  for (const seq of [3, 4]) {
+    socket.onEvent({
+      type: "playback", roomId: "room-1", seq,
+      data: { current: { item: first, positionMs: 30000, atMs: Date.now(), started: true, paused: false, durationMs: 30000 } },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 60));
+  }
+  assert.equal(player.resumes, 0, "a load that is going to play is not asked to play again");
+  assert.deepEqual(player.seeks, [], "and the song on its way is not given the last song's position");
+  assert.equal(player.plays.length, 2, "nor loaded a second time");
+
+  // A pause in that window still reaches the member, and so does the play
+  // after it - once each.
+  player.pause = () => { player.wanted = false; player.paused = true; };
+  socket.onEvent({
+    type: "playback", roomId: "room-1", seq: 5,
+    data: { current: { item: first, positionMs: 30000, atMs: Date.now(), started: true, paused: true, durationMs: 30000 } },
+  });
+  assert.ok(await waitFor(() => player.wanted === false), "the room's pause reaches a load in flight");
+  socket.onEvent({
+    type: "playback", roomId: "room-1", seq: 6,
+    data: { current: { item: first, positionMs: 30000, atMs: Date.now(), started: true, paused: false, durationMs: 30000 } },
+  });
+  assert.ok(await waitFor(() => player.wanted === true), "and its play does too");
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  assert.equal(player.resumes, 1, "asked for once");
+  assert.deepEqual(player.seeks, [], "still without moving the song that is on its way");
+});
+
+// A step that sets itself off again must not be able to starve the page: the
+// player's events are how the follower hears about the world, and they are
+// also what its own actions raise.
+test("a follow step that keeps setting itself off gives the page room to work", async (t) => {
+  t.after(closeRoom);
+  const player = new FakePlayer();
+  player.resumes = 0;
+  // A player that never starts and says so every time it is asked.
+  player.resume = () => {
+    player.resumes += 1;
+    if (player.resumes > 500) throw new Error("the follow step never let go of the page");
+    player.emit("state-changed");
+  };
+  const first = item("a1", "first", KYLE);
+  const client = fakeClient({ room: roomWith(first, { started: true }), memberId: SAM });
+  t.after(followWithPlayer(player));
+  await enterRoom({ client, roomId: "room-1", rejoin: true });
+  assert.ok(await waitFor(() => player.plays.length === 1));
+  // The load's own autoplay did not take: the player sits stopped.
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  player.paused = true;
+  player.emit("state-changed");
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  assert.ok(player.resumes >= 1, "the play is asked for");
+  assert.ok(player.resumes < 50, `and not in a loop (${player.resumes} asks in a fifth of a second)`);
+});
+
 // A transition is a switch, not a search. The source of the next songs is
 // worked out while the current one is playing, so the song change does not sit
 // on a provider round trip - and it starts where the room is *then*, not where
