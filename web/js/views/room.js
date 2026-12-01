@@ -29,6 +29,8 @@ import {
   skip,
   vote,
   autoVoteCurrent,
+  updateSettings,
+  isHost,
   moveItem,
   followWithPlayer,
 } from "../rooms-state.js";
@@ -49,7 +51,6 @@ let ticker = 0;
 let unsubscribe = null;
 let unhookOnline = null;
 let hookedPlayer = false;
-let autoSkipLowRatings = false;
 let votedItemId = "";
 let votedRoomId = "";
 // The line under the song saying where the room is in it. Module state because
@@ -104,7 +105,7 @@ async function autoVoteCurrentIfNeeded() {
   votedItemId = itemId;
   votedRoomId = roomId;
   try {
-    await autoVoteCurrent(room, { autoSkip: autoSkipLowRatings });
+    await autoVoteCurrent(room);
   } catch (error) {
     console.warn("saved room rating failed", error);
   }
@@ -143,12 +144,9 @@ function paint() {
     // draw it, so a room that lost its channel said nothing at all.
     room.error ? h("div", { class: "banner error" }, h("span", { class: "grow", text: room.error })) : null,
     header(room),
-    nowPlaying(room),
-    h("label", { class: "row room-policy-toggle" },
-      h("input", { type: "checkbox", checked: autoSkipLowRatings, onchange: (event) => { autoSkipLowRatings = event.currentTarget.checked; } }),
-      h("span", { text: "Auto-skip low ratings" })
-    ),
-    members(room),
+    // The song and the people hearing it, side by side: the song on the left,
+    // the room on the right. A phone stacks them (theme.css).
+    h("div", { class: "room-top" }, nowPlaying(room), members(room)),
     queues(room)
   );
   ensureTicker();
@@ -156,8 +154,33 @@ function paint() {
 
 // --- pieces ----------------------------------------------------------------
 
+/** Who may pause, skip and seek. The host's to choose, so the host gets the
+ *  choice and everyone else gets the answer in words. */
+function controlsPicker(room) {
+  const select = h(
+    "select",
+    {
+      class: "input room-controls-select",
+      title: "Who may pause, skip and seek",
+      "aria-label": "Who controls playback",
+      onchange: (event) => {
+        const picked = event.currentTarget.value === "everyone" ? "everyone" : "host";
+        // The room's answer redraws this; a refusal puts the old choice back.
+        updateSettings({ controls: picked }).catch((error) => {
+          report(error);
+          scheduleRedraw();
+        });
+      },
+    },
+    h("option", { value: "everyone", text: "Everyone controls playback", selected: room.controls === "everyone" }),
+    h("option", { value: "host", text: "Host controls playback", selected: room.controls !== "everyone" })
+  );
+  return select;
+}
+
 function header(room) {
   const policy = room.controls === "everyone" ? "everyone can control playback" : "the host controls playback";
+  const mine = isHost(room);
   const actions = h("div", { class: "room-card-actions" },
     h("button", { class: "btn", text: "Invite", title: `Invite friends to “${room.name}”`, onclick: () => inviteFriendsToRoom(room) }),
     h("button", { class: "btn destructive", text: "Leave", title: `Leave “${room.name}”`, onclick: () => leave() })
@@ -172,7 +195,37 @@ function header(room) {
       actions
     ),
     h("div", { class: "room-title", text: room.name || "Room" }),
-    h("div", { class: "subtitle", text: `${room.memberCount} listening · ${policy}` })
+    mine
+      ? h("div", { class: "room-header-policy" },
+          h("div", { class: "subtitle", text: `${room.memberCount} listening` }),
+          controlsPicker(room))
+      : h("div", { class: "subtitle", text: `${room.memberCount} listening · ${policy}` })
+  );
+}
+
+/** Whether members' saved ratings may skip a song. One setting for the room,
+ *  and the host's: everyone sees it, only the host can change it. */
+function autoSkipToggle(room) {
+  const mine = isHost(room);
+  return h("label", {
+    class: `row room-policy-toggle${mine ? "" : " disabled"}`,
+    title: mine
+      ? "Let everyone's saved ratings skip a song as it starts"
+      : "Only the host can change this",
+  },
+    h("input", {
+      type: "checkbox",
+      checked: Boolean(room.autoSkip),
+      disabled: !mine,
+      onchange: (event) => {
+        const on = Boolean(event.currentTarget.checked);
+        updateSettings({ autoSkip: on }).catch((error) => {
+          report(error);
+          scheduleRedraw();
+        });
+      },
+    }),
+    h("span", { text: "Auto-skip low ratings" })
   );
 }
 
@@ -185,7 +238,9 @@ export function hostOnly(action) {
 
 function nowPlaying(room) {
   const current = room.current;
-  const section = sectionBlock("Playing now");
+  // The heading is built below, with the transport beside it: the section's own
+  // would be a second "Playing now" above this one.
+  const section = h("section", { class: "card room-now-playing" });
   const drives = mayDrive(room, room.me);
   const actions = h("div", { class: "room-card-actions" });
   if (current?.started) {
@@ -209,6 +264,7 @@ function nowPlaying(room) {
             : "Nothing playing yet — queue something from search.",
       })
     );
+    section.appendChild(autoSkipToggle(room));
     return section;
   }
   if (!current.started) {
@@ -222,6 +278,7 @@ function nowPlaying(room) {
         h("div", { text: "Starting…" })
       )
     );
+    section.appendChild(autoSkipToggle(room));
     return section;
   }
 
@@ -239,6 +296,7 @@ function nowPlaying(room) {
 
   section.appendChild(h("div", { class: "room-now-playing-row" }, text));
   section.appendChild(votes(room, current));
+  section.appendChild(autoSkipToggle(room));
   return section;
 }
 
@@ -413,7 +471,7 @@ function queueRow(room, item, index, mine, draggable = false, playingNow = false
 }
 
 function members(room) {
-  const section = sectionBlock("Listening");
+  const section = sectionBlock("Listening", "room-members");
   const current = room.current;
   const list = h("div", { class: "list" });
   for (const member of room.members) {

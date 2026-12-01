@@ -9,6 +9,7 @@ import {
   createRoomState,
   applyEvent,
   mergeSnapshot,
+  normalizeSnapshot,
   positionMs,
   durationMs,
   moveItem,
@@ -1367,6 +1368,75 @@ test("a next song still loading at the change is waited for, not asked for in a 
   await new Promise((resolve) => setTimeout(resolve, 60));
   assert.equal(player.resumes, 1, "asked for once");
   assert.deepEqual(player.seeks, [], "still without moving the song that is on its way");
+});
+
+// A song this member's client could not fetch. Asking the player to play it
+// again on every tick is the same failure twice a second (and, with the last
+// song still on the element, was heard as that song starting over); the room
+// is told instead, once, and it moves on when nobody in it can play the song.
+test("a song that could not be fetched here is reported to the room, not retried every tick", async (t) => {
+  t.after(closeRoom);
+  const player = new FakePlayer();
+  player.resumes = 0;
+  player.failed = false;
+  player.resume = () => { player.resumes += 1; };
+  const state = player.state.bind(player);
+  player.state = () => ({ ...state(), failed: player.failed });
+  const broken = item("a1", "broken", KYLE);
+  const client = fakeClient({ room: roomWith(broken, { started: true }), memberId: SAM });
+  client.roomUnplayable = (roomId, itemId) => {
+    client.calls.commands.push({ name: "roomUnplayable", args: [roomId, itemId] });
+    return Promise.resolve(client.roomData);
+  };
+  t.after(followWithPlayer(player));
+  await enterRoom({ client, roomId: "room-1", rejoin: true });
+  assert.ok(await waitFor(() => player.plays.length === 1), "the room's song is loaded");
+  await new Promise((resolve) => setTimeout(resolve, 20));
+
+  // The file never arrives, and the player has spent its retries.
+  player.paused = true;
+  player.failed = true;
+  player.resumes = 0;
+  player.emit("state-changed");
+  const reports = () => client.calls.commands.filter((entry) => entry.name === "roomUnplayable");
+  assert.ok(await waitFor(() => reports().length === 1), "the room is told");
+  assert.deepEqual(reports()[0].args, ["room-1", "a1"]);
+  // Two more ticks of the follower's own clock, and a beat of the room's.
+  client.calls.sockets[0].onEvent({
+    type: "playback", roomId: "room-1", seq: 2,
+    data: { current: { item: broken, positionMs: 5000, atMs: Date.now(), started: true, paused: false, durationMs: 30000 } },
+  });
+  await new Promise((resolve) => setTimeout(resolve, 1100));
+  assert.equal(reports().length, 1, "once");
+  assert.equal(player.resumes, 0, "and the player is not asked to play what it does not have");
+  assert.equal(player.plays.length, 1, "nor to load it again on every tick");
+
+  // The room moves on: the next song is loaded like any other.
+  const next = item("b1", "next", SAM);
+  client.calls.sockets[0].onEvent({
+    type: "playback", roomId: "room-1", seq: 3,
+    data: { current: { item: next, positionMs: 0, atMs: Date.now(), started: true, paused: false, durationMs: 30000 } },
+  });
+  player.failed = false;
+  assert.ok(await waitFor(() => player.plays.length === 2 && player.current()?.id === next.trackId), "the next song is loaded");
+});
+
+test("the host's change of the room's rules reaches every member as it happens", () => {
+  const before = { ...twoMemberRoom(), controls: "everyone", autoSkip: false };
+  const after = applyEvent(before, {
+    type: "room_updated", roomId: before.roomId, seq: 9,
+    data: { controls: "host", autoSkip: true },
+  });
+  assert.equal(after.controls, "host");
+  assert.equal(after.autoSkip, true);
+  assert.equal(mayDrive(after, SAM), false, "a member who is not the host may no longer drive");
+  assert.equal(mayDrive(after, after.host), true);
+  // The same rules again say nothing, and the state object is the same one:
+  // that is what keeps the page from redrawing for it.
+  assert.equal(applyEvent(after, { type: "room_updated", roomId: before.roomId, seq: 10, data: { controls: "host", autoSkip: true } }), after);
+  // A snapshot carries the setting too.
+  assert.equal(normalizeSnapshot({ id: "r", autoSkip: true }).autoSkip, true);
+  assert.equal(normalizeSnapshot({ id: "r" }).autoSkip, false);
 });
 
 // A step that sets itself off again must not be able to starve the page: the

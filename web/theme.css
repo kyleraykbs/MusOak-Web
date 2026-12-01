@@ -952,7 +952,15 @@ img.art[data-loading="true"] {
 .rooms-section-header { display: flex; align-items: center; gap: 10px; border: 0; padding: 0 0 10px; margin-bottom: 4px; }
 .room-create-panel .form-row { align-items: flex-end; }
 .rooms-empty { padding: 20px; }
-.room-policy-toggle { padding: 8px 0; border: 0; }
+.room-policy-toggle { padding: 2px 4px 0; border: 0; gap: 8px; min-height: 0; }
+.room-policy-toggle.disabled { color: var(--fg4); cursor: default; }
+/* The song on the left, the people hearing it on the right. */
+.room-top { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; align-items: stretch; }
+.room-top > .card { margin: 0; min-width: 0; }
+.room-header-policy { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.room-header-policy > .subtitle { margin: 0; }
+.room-header-policy select.room-controls-select { flex: 0 1 auto; width: auto; max-width: 100%; padding-block: 5px; }
+.room-now-playing > .room-policy-toggle { margin-top: 4px; }
 .room-status-message { padding: 0 4px 8px; }
 .provider-playlist-section-title { margin-top: 10px; }
 .provider-playlist-more { min-width: 128px; }
@@ -1831,6 +1839,7 @@ body:has(.drawer:not([hidden])) .player-bar > .btn[title="Open the room"] { disp
   .room-queue .room-queue-hint { display: block; }
   .room-votes { padding-inline: 0; }
   .room-vote-buttons { flex-wrap: wrap; }
+  .room-top { grid-template-columns: minmax(0, 1fr); }
   .room-header { padding: 12px; }
   .account-profile-row { align-items: flex-start; flex-wrap: wrap; }
   .account-profile-row > .grow { flex: 1 1 180px; }

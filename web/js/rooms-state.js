@@ -33,6 +33,7 @@ export const EVENTS = {
   queueUpdated: "queue_updated",
   playback: "playback",
   roomClosed: "room_closed",
+  roomUpdated: "room_updated",
   pong: "pong",
 };
 
@@ -165,6 +166,7 @@ export function createRoomState(initial = {}) {
     name: "",
     host: "",
     controls: CONTROLS_HOST,
+    autoSkip: false,
     createdAtMs: 0,
     members: [],
     memberCount: 0,
@@ -194,6 +196,7 @@ export function normalizeSnapshot(raw) {
     name: str(room.name),
     host: str(room.host),
     controls: room.controls === CONTROLS_EVERYONE ? CONTROLS_EVERYONE : CONTROLS_HOST,
+    autoSkip: Boolean(room.autoSkip),
     createdAtMs: num(room.createdAtMs),
     members,
     memberCount: num(room.memberCount, members.length),
@@ -342,6 +345,17 @@ export function applyEvent(state, event) {
       // Who leads decides who may drive and whose player is the clock, so it is
       // not something a view can wait for the next snapshot to find out.
       return { ...state, ...stamp, host };
+    }
+
+    case EVENTS.roomUpdated: {
+      // The host changed the room's rules. Who may drive is read by every
+      // transport button, so it cannot wait for the next snapshot.
+      const controls = data.controls === CONTROLS_EVERYONE
+        ? CONTROLS_EVERYONE
+        : data.controls === CONTROLS_HOST ? CONTROLS_HOST : state.controls;
+      const autoSkip = data.autoSkip === undefined ? state.autoSkip : Boolean(data.autoSkip);
+      if (controls === state.controls && autoSkip === state.autoSkip) return state;
+      return { ...state, ...stamp, controls, autoSkip };
     }
 
     case EVENTS.playback: {
@@ -906,12 +920,35 @@ export function vote(score, options = {}) {
   return command(({ client, roomId }) => client.roomVote(roomId, value, options));
 }
 
-/** Cast the current user's saved rating once when a new room item starts. */
-export function autoVoteCurrent(room, { autoSkip = false } = {}) {
+/** Cast the current user's saved rating once when a new room item starts.
+ *
+ *  The vote is marked as one nobody pressed. Whether such a vote may skip the
+ *  song is the room's own setting, which its host holds; the server reads it
+ *  there, not from this request. */
+export function autoVoteCurrent(room) {
   const item = room?.current?.item;
   const rating = state.favorites instanceof Map ? state.favorites.get(str(item?.trackId)) : null;
   if (!item || rating == null) return Promise.resolve(null);
-  return command(({ client, roomId }) => client.roomVote(roomId, rating, { autoSkip }));
+  return command(({ client, roomId }) => client.roomVote(roomId, rating, { autoSkip: true }));
+}
+
+/** Change the room's rules - `controls`, `autoSkip` - which only its host may. */
+export function updateSettings(settings = {}) {
+  return command(({ client, roomId }) => client.roomSettings(roomId, settings));
+}
+
+/** Tell the room this member could not fetch its song. Not a command anyone
+ *  waits on: a server too old to know the call, or a room that has moved on,
+ *  is not an error worth showing over a song that already failed. */
+function reportUnplayable(itemId) {
+  const connection = active;
+  if (!connection?.client?.roomUnplayable || !connection.roomId) return;
+  Promise.resolve()
+    .then(() => connection.client.roomUnplayable(connection.roomId, itemId))
+    .then((payload) => {
+      if (active === connection) foldRoomAnswer(connection, payload);
+    })
+    .catch(() => {});
 }
 
 // --- following the room with the player ------------------------------------
@@ -951,6 +988,8 @@ export function followWithPlayer(playbackPlayer) {
     syncing: false,
     pending: false,
     reruns: 0,
+    failedItemId: "",
+    failedAt: 0,
   };
   for (const event of ["position", "state-changed", "track-changed"]) {
     const off = playbackPlayer.on?.(event, requestSync);
@@ -995,6 +1034,10 @@ function stopTicker(target) {
   clearInterval(target.timer);
   target.timer = 0;
 }
+
+/** How long a member whose player could not fetch the room's song waits before
+ *  asking for it once more. */
+const UNPLAYABLE_RETRY_MS = 30000;
 
 /** How many follow steps may run back to back, each set off by an event that
  *  landed during the one before. The events are the player's, and the player's
@@ -1140,6 +1183,26 @@ async function followRoom(running) {
   const playing = media.loading && typeof player.wantsPlay === "function"
     ? Boolean(player.wantsPlay())
     : !player.isPaused();
+
+  // The room's song could not be fetched here, and the player has spent its
+  // retries. Asking it to play is asking for the same failure on every tick -
+  // a provider round trip each time - so the room is told instead, once: it
+  // moves on when nobody in it can play the song, and until then this member
+  // waits where they are. One more attempt is made every so often, for the
+  // case where the others are hearing it and the failure was a bad minute.
+  if (onTrack && running.loadedItemId === itemId && media.failed) {
+    if (running.failedItemId !== itemId) {
+      running.failedItemId = itemId;
+      running.failedAt = now;
+      reportUnplayable(itemId);
+    }
+    setStatus(running, "This song could not be fetched here. Waiting for the room to move on.");
+    if (now - running.failedAt >= UNPLAYABLE_RETRY_MS) {
+      running.failedAt = now;
+      running.loadedItemId = "";
+    }
+    return;
+  }
   const answer = decide({
     state: room,
     current,

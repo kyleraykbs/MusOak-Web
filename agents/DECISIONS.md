@@ -1,5 +1,41 @@
 # Decisions
 
+## 2026-11-30 The app's back button stays inside the app
+- Decision: every history entry the app writes carries `depth`, how many of the
+  app's own entries are behind it. `goBack()` (the top bar's button) calls
+  `history.back()` only while `depth` minus the presses still in flight is above
+  zero; past that it replaces the page with Search, and pressing again there
+  does nothing. The browser's own back button is left alone.
+- Why: the button asked `history.length`, which counts whatever the tab showed
+  before it came here, so a few presses too many left the site.
+- Reversible: yes.
+
+## 2026-11-30 A song whose file never arrived is not played from the element
+- Decision: the player keeps `_stale` (the element still holds the song before
+  the one the queue names) from the start of a load until that load's own file
+  is handed over. `resume()` on a stale element is a new attempt at the song,
+  `seek()` holds its position, and `_retryWanted` starts nothing. When recovery
+  runs out (`_giveUp`) the player says so in `state().failed`. In a room the
+  follower then reports the item (`POST /rooms/{id}/unplayable`) once, holds,
+  and tries again every 30 s; the server moves the room on when every member
+  has reported.
+- Why: the element keeps the last song's source across a load for the lock
+  screen's sake, and after a failed load every "play" - the follower's tick, the
+  four-second retry - started that song again under the next one's name (heard
+  on a phone), or sat on "that file did not arrive" for the song's whole length.
+- Reversible: yes.
+
+## 2026-11-30 The room's rules are set in the room, by its host
+- Decision: the room page's header has a select for who controls playback (host
+  only; members read it as words), and "Auto-skip low ratings" sits in the
+  Playing now panel as the room's setting (`room.autoSkip`), disabled for
+  everyone but the host. Both go through `updateSettings` and arrive on other
+  pages as `room_updated`. Playing now and Listening sit side by side
+  (`.room-top`), stacked on a phone.
+- Why: controls were fixed at creation, and auto-skip was a private checkbox
+  that decided for the whole room from whichever page had it ticked.
+- Reversible: yes.
+
 ## 2026-11-30 A room's follower reads the player's intent during a load, and cannot run for ever
 - Decision: while the player is loading, `followRoom` takes "playing" from
   `player.wantsPlay()` (the intent) instead of the element, which is stopped and

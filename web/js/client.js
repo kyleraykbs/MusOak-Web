@@ -835,6 +835,18 @@ export class Client {
     return this.post(`/api/v1/rooms/${roomId}/seek`, { positionMs }).then(this.roomSnapshot);
   }
 
+  /** The room's rules, which only its host may change: `controls` ("host" or
+   *  "everyone") and `autoSkip`. A field left out is left as it is. */
+  roomSettings(roomId, settings = {}) {
+    return this.post(`/api/v1/rooms/${roomId}/settings`, settings).then(this.roomSnapshot);
+  }
+
+  /** Say this member could not fetch the song that is on; the room moves on
+   *  once that is true of everybody in it. */
+  roomUnplayable(roomId, itemId) {
+    return this.post(`/api/v1/rooms/${roomId}/unplayable`, { itemId }).then(this.roomSnapshot);
+  }
+
   /** A score from 0.1 (bad) to 5 (great), changeable while the track plays. */
   roomVote(roomId, score, { autoSkip = false } = {}) {
     return this.post(`/api/v1/rooms/${roomId}/vote`, { score: Number(score), ...(autoSkip ? { autoSkip: true } : {}) }).then(this.roomSnapshot);

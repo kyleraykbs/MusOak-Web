@@ -122,3 +122,46 @@ test("the playing song is one rule, and the tab names it", () => {
     document.title = saved.title;
   }
 });
+
+// The app's back button goes back through the app and no further. It used to
+// ask `history.length`, which counts whatever the tab showed before it came
+// here, so pressing it a few times too many left the site.
+test("the back button never goes past the app's own first page", async () => {
+  const { navigate, goBack, canGoBack, registerView } = await import("../app.js");
+  const { state } = await import("../state.js");
+  // A tab that already had three pages of something else behind it.
+  const entries = [{ state: null }, { state: null }, { state: null }, { state: { view: "search", params: {}, depth: 0 } }];
+  let at = entries.length - 1;
+  const backs = [];
+  const saved = { history: globalThis.history, location: globalThis.location, view: state.view, params: state.viewParams };
+  globalThis.location = { href: "https://example.test/musoak/" };
+  globalThis.history = {
+    get state() { return entries[at].state; },
+    get length() { return entries.length; },
+    pushState(next) { entries.length = at + 1; entries.push({ state: next }); at += 1; },
+    replaceState(next) { entries[at].state = next; },
+    // A real back lands later, with a popstate: the press only asks.
+    back() { backs.push(at); },
+  };
+  try {
+    for (const id of ["search", "back-test-a", "back-test-b"]) {
+      registerView({ id, title: id, render() {}, hidden: true });
+    }
+    state.view = "search";
+    state.viewParams = {};
+    assert.equal(canGoBack(), false, "the first page has nothing of the app's behind it");
+    navigate("back-test-a");
+    navigate("back-test-b");
+    assert.equal(history.state.depth, 2, "each page knows how far into the app it is");
+    assert.equal(canGoBack(), true);
+
+    // Five presses before a single one has landed: two are the app's to take.
+    for (let press = 0; press < 5; press += 1) goBack();
+    assert.equal(backs.length, 2, "the presses past the app's first page are dropped, not sent to the browser");
+  } finally {
+    globalThis.history = saved.history;
+    globalThis.location = saved.location;
+    state.view = saved.view;
+    state.viewParams = saved.params;
+  }
+});

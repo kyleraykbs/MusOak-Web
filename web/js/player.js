@@ -945,7 +945,9 @@ class Player {
       if (news) this._stateEvent();
       return;
     }
-    if (!this.audio || !this.audio.src) {
+    // No file, or the file of the song before (this one's never arrived): the
+    // press is a new attempt at this song, not a play of what is on the element.
+    if (!this.audio || !this.audio.src || this._stale) {
       this.jumpTo(Math.max(this._index, 0));
       return;
     }
@@ -1004,7 +1006,7 @@ class Player {
     // it, so a position applied now would move a file nobody is listening to and
     // take this song's own position with it. It is held, and lands with the copy
     // (`_handCopyToElement` places it there through `_placePosition`).
-    if (this._loading || !audio || !audio.src) {
+    if (this._loading || this._stale || !audio || !audio.src) {
       this._pendingSeek = target;
       return;
     }
@@ -1178,6 +1180,8 @@ class Player {
       loading: this._loading,
       buffering: this._buffering,
       error: this._error,
+      // The song could not be fetched and every retry has been spent.
+      failed: Boolean(this._unplayable),
       positionMs: this.positionMs(),
       durationMs: this.durationMs(),
       volume: this._volume,
@@ -1637,7 +1641,7 @@ class Player {
     // The same rendition already on the element is not loaded again either:
     // what a repeated ask means there is where the song should be, not a fresh
     // fetch and a restart from the top.
-    if (target && !this._loading && this._index === index && this._variant === variantId && audio.src) {
+    if (target && !this._loading && !this._stale && this._index === index && this._variant === variantId && audio.src) {
       this.seek(Math.max(0, Math.round(Number(startMs) || 0)));
       if (autoplay) this.resume();
       return;
@@ -1653,6 +1657,13 @@ class Player {
     this._error = "";
     this._loading = Boolean(track);
     this._loadFor = target;
+    // From here until this song's own file is handed over, whatever the
+    // element holds is the song before - kept on it for the lock screen's sake
+    // (see below), and never to be played, seeked or read as this one. A load
+    // that fails leaves it that way, which is the state that used to replay
+    // the last song under the next one's name.
+    this._stale = Boolean(track);
+    this._unplayable = false;
     this._clockPosition = 0;
     this._clockAt = Date.now();
     this._sourceAt = 0;
@@ -1905,7 +1916,30 @@ class Player {
       this.jumpTo(index, { autoplay: true });
       return true;
     }
+    this._giveUp();
     return false;
+  }
+
+  /**
+   * This song will not play and there is nothing after it to play instead.
+   *
+   * The player stops meaning to: the retry that asks a refused element to play
+   * again is for a file that is here, and the element is still holding the song
+   * before this one - asking it to play is how a phone was heard replaying the
+   * last song while the bar named the next. In a room the silent hold is left
+   * running, because the room is about to hand this player another song and the
+   * lock screen's card should still be there for it; anywhere else the queue is
+   * over, and the bar goes back to a play button that tries this song again.
+   */
+  _giveUp() {
+    this._unplayable = true;
+    this._resumeWhenReady = false;
+    this._wantResume(false);
+    if (!this._room) {
+      this._playingWanted = false;
+      this._releaseSessionHold();
+    }
+    this._stateEvent();
   }
 
   /**
@@ -2110,6 +2144,8 @@ class Player {
     // press must win over the load that came first.
     const autoplay = Boolean(this._playingWanted || this._resumeWhenReady);
     this._resumeWhenReady = false;
+    // Whichever branch below runs, the element ends up holding this song.
+    this._stale = false;
     // The element may already hold this very copy: a restore that ran twice, a
     // load asking for the song that is already on. Assigning the same source
     // again starts the element over from zero and takes the position this load
@@ -3310,6 +3346,9 @@ class Player {
       return;
     }
     if (!this._resumeWanted || (this.isPlaying() && !waitingForData) || this.hasEnded()) return;
+    // The element is holding the song before this one: there is nothing of
+    // this song to start, and starting what is there plays the wrong song.
+    if (this._stale) return;
     if (stalled && this._recoverStalled(stalled)) return;
     // Nothing is playing and something is meant to be: the session is renewed
     // here as well, so a wait that outlasts the first hold (a fetch, a refusal)
@@ -3448,6 +3487,7 @@ class Player {
   _giveSource(source, { fresh = true } = {}) {
     if (!this.audio) return;
     this.audio.src = source;
+    this._stale = false;
     this._sourceAt = Date.now();
     // The clock a stalled source is measured against is this source's, not the
     // load's: assigning a source is the moment it gets to start.

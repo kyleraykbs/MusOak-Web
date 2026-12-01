@@ -63,17 +63,52 @@ function routeScrollKey(view = state.view, params = state.viewParams) {
   return `${view}:${JSON.stringify(params || {})}`;
 }
 
+// How many of this tab's history entries behind the one on screen are the
+// app's own, kept in each entry so a reload or a forward/back lands knowing it.
+// `history.length` cannot answer that: it counts whatever the tab showed before
+// it ever came here, which is how pressing the app's back button a few times
+// too many walked the tab off the site. `backsPending` is the presses whose
+// `popstate` has not arrived yet - a back is not instant, and the depth on the
+// entry is still the old one while a second and third press land.
+let routeDepth = 0;
+let backsPending = 0;
+
 function routeState() {
-  return { view: state.view, params: state.viewParams || {} };
+  return { view: state.view, params: state.viewParams || {}, depth: routeDepth };
 }
 
 function syncBrowserRoute({ replace = false } = {}) {
   if (typeof history === "undefined") return;
-  const next = routeState();
   const current = history.state;
-  if (!replace && current?.view === next.view && JSON.stringify(current.params || {}) === JSON.stringify(next.params || {})) return;
+  if (!replace && current?.view === state.view && JSON.stringify(current.params || {}) === JSON.stringify(state.viewParams || {})) return;
+  if (!replace) routeDepth += 1;
   const method = replace ? "replaceState" : "pushState";
-  history[method](next, "", location.href);
+  history[method](routeState(), "", location.href);
+}
+
+/** Whether the app's back button has anything of the app's to go back to. */
+export function canGoBack() {
+  return routeDepth - backsPending > 0;
+}
+
+/**
+ * The app's own back button: back through the pages of the app, and no further.
+ *
+ * With nothing of the app's behind this entry it goes to the first page instead
+ * of leaving - in place, so pressing it again there does nothing rather than
+ * bouncing between the two.
+ */
+export function goBack(home = "search") {
+  if (typeof history === "undefined") return;
+  if (canGoBack()) {
+    backsPending += 1;
+    history.back();
+    return;
+  }
+  // Presses still on their way will land on the app's first entry; this one is
+  // one too many, and is dropped rather than sent after them.
+  if (backsPending > 0) return;
+  if (state.view !== home && views.has(home)) navigate(home, {}, { replace: true });
 }
 
 function applyBrowserRoute(route) {
@@ -90,7 +125,7 @@ function saveContentScroll() {
   if (layout?.content && state.view) routeScroll.set(routeScrollKey(), layout.content.scrollTop);
 }
 
-export function navigate(id, params = {}) {
+export function navigate(id, params = {}, { replace = false } = {}) {
   saveContentScroll();
   const view = views.get(id);
   if (!view) {
@@ -100,7 +135,7 @@ export function navigate(id, params = {}) {
   state.view = id;
   state.viewParams = params;
   saveLocal();
-  syncBrowserRoute();
+  syncBrowserRoute({ replace });
   renderContent();
   renderNav();
 }
@@ -191,6 +226,7 @@ export async function boot() {
   if (route && typeof route.view === "string" && route.view) {
     state.view = route.view;
     state.viewParams = route.params && typeof route.params === "object" ? route.params : {};
+    routeDepth = Math.max(0, Math.floor(Number(route.depth)) || 0);
   }
   // The deployment's config, from the last run when there is one. Waiting on
   // this round trip before painting is a page that sits empty for as long as
@@ -216,6 +252,8 @@ export async function boot() {
   renderNav();
   renderContent();
   window.addEventListener("popstate", (event) => {
+    backsPending = Math.max(0, backsPending - 1);
+    routeDepth = Math.max(0, Math.floor(Number(event.state?.depth)) || 0);
     if (applyBrowserRoute(event.state)) return;
     syncBrowserRoute({ replace: true });
   });
@@ -510,7 +548,7 @@ function buildLayout() {
     content: h("div", { class: "content", id: "app-content", role: "region", "aria-busy": "false" }),
     bannerSlot: h("div", { class: "banner-slot", role: "status", "aria-live": "polite" }),
     title: h("h1", { text: "MusOak", tabindex: "-1" }),
-    back: h("button", { class: "topbar-back btn flat small", title: "Go back", "aria-label": "Go back", onclick: () => history.length > 1 ? history.back() : navigate("search") }, icon("arrowLeft", 18)),
+    back: h("button", { class: "topbar-back btn flat small", title: "Go back", "aria-label": "Go back", onclick: () => goBack() }, icon("arrowLeft", 18)),
     bell: iconButton("bell", { title: "Notifications", onclick: openNotifications }),
     brand: h("div", { class: "brand" }),
     nav: h("nav", { class: "nav", "aria-label": "Primary navigation" }),

@@ -1521,6 +1521,9 @@ test("a refused play is retried, and the element it was refused on is kept", () 
     player.audio = audio;
     player._resumeWanted = true;
     player._loading = false;
+    // The copy on the element is this song's own (an earlier test's load may
+    // have left the player believing otherwise).
+    player._stale = false;
     player._buffering = false;
     player._blocked = true;
     player._clockPosition = 0;
@@ -4225,5 +4228,74 @@ test("a play asked for twice during one load is announced once", () => {
     player._playingWanted = saved.playingWanted;
     player._stateEvent = saved.stateEvent;
     player._holdSession = saved.holdSession;
+  }
+});
+
+// A song whose file never arrived leaves the element holding the song before
+// it - kept there for the lock screen - and nothing may play that: on a phone
+// the retry that asks a refused element again started the last song over while
+// the bar named the next one.
+test("a song that could not be fetched never plays the song before it", () => {
+  const started = [];
+  const audio = {
+    src: "blob:before", paused: true, ended: false, readyState: 4, duration: 200, currentTime: 90,
+    play() { started.push(this.src); this.paused = false; return Promise.resolve(); },
+    pause() { this.paused = true; },
+  };
+  const saved = {
+    audio: player.audio, loading: player._loading, playingWanted: player._playingWanted,
+    resumeWhenReady: player._resumeWhenReady, resumeWanted: player._resumeWanted, resumeTimer: player._resumeTimer,
+    pendingSeek: player._pendingSeek, room: player._room, queue: player.queue, index: player._index,
+    stale: player._stale, unplayable: player._unplayable, jumpTo: player.jumpTo,
+    stateEvent: player._stateEvent, holdSession: player._holdSession, error: player._error,
+  };
+  const jumps = [];
+  try {
+    player.setRoom(null);
+    player.audio = audio;
+    player.queue = [track("gone")];
+    player._index = 0;
+    player._stateEvent = () => {};
+    player._holdSession = () => {};
+    player.jumpTo = (index) => { jumps.push(index); };
+
+    // The load ended without a file, and there is nothing after it.
+    player._loading = false;
+    player._stale = true;
+    player._playingWanted = true;
+    player._resumeWanted = true;
+    assert.equal(player._skipFailed(), false);
+    assert.equal(player.state().failed, true, "the player says the song could not be fetched");
+    assert.equal(player._resumeWanted, false, "and stops asking the element to play");
+    assert.equal(player._playingWanted, false, "the queue is over: the bar goes back to a play button");
+
+    // The retry tick, were it still running, starts nothing.
+    player._resumeWanted = true;
+    player._retryWanted();
+    assert.deepEqual(started, [], "the element's old song is not started");
+
+    // A position asked for is held for this song, not applied to that one.
+    player.seek(30000);
+    assert.equal(audio.currentTime, 90, "the song before is not moved");
+    assert.equal(player._pendingSeek, 30000);
+
+    // A press on play is another attempt at this song.
+    player.resume();
+    assert.deepEqual(jumps, [0], "play tries this song again");
+    assert.deepEqual(started, [], "and still does not play what the element holds");
+
+    // Its own file arriving is what makes the element this song's.
+    player._giveSource("blob:gone");
+    assert.equal(player._stale, false);
+  } finally {
+    player._wantResume(false);
+    clearInterval(player._resumeTimer);
+    Object.assign(player, {
+      audio: saved.audio, _loading: saved.loading, _playingWanted: saved.playingWanted,
+      _resumeWhenReady: saved.resumeWhenReady, _resumeWanted: saved.resumeWanted, _resumeTimer: saved.resumeTimer,
+      _pendingSeek: saved.pendingSeek, _room: saved.room, queue: saved.queue, _index: saved.index,
+      _stale: saved.stale, _unplayable: saved.unplayable, jumpTo: saved.jumpTo,
+      _stateEvent: saved.stateEvent, _holdSession: saved.holdSession, _error: saved.error,
+    });
   }
 });

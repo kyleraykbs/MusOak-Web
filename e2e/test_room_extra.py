@@ -23,6 +23,7 @@ from rooms_helpers import (
     queue_favourites,
     wait_for,
     wait_playing,
+    wait_room_view,
 
 )
 
@@ -296,3 +297,66 @@ def test_a_member_keeps_playing_in_a_room_offline_and_resyncs(host, guest, backe
     host.assert_no_errors("the room host while a member is offline")
     guest.assert_no_errors("a room member going offline and reconnecting")
     host.assert_no_errors("the room host while a member is offline")
+
+
+def test_the_host_sets_the_rooms_rules_from_inside_it(host, guest, backend, media_factory):
+    """The room's rules are the host's, changed in the room and seen by everyone.
+
+    Who may drive, and whether saved ratings may skip a song, used to be fixed
+    when the room was made (the first) or a private checkbox on each page (the
+    second). Both are the room's now: the host has the controls, a member sees
+    the answer, and the change reaches the member's page as it happens.
+    """
+    scene = open_scene(host, guest, backend, media_factory, host_tracks=1, guest_tracks=1, seconds=40)
+    token = scene.host_member.token
+    queue_favourites(host, scene.name)
+    wait_playing(host, backend, scene.room_id, token, "the room never started")
+    # Both pages on the room itself.
+    for page in (host, guest):
+        page.click_tab("Rooms")
+        wait_room_view(page, scene.name)
+        page.wait(lambda page=page: page.count(".room-top") == 1, f"{page.name} never drew the room")
+
+    # One "Playing now", not two.
+    headings = [text for text in host.texts(".section-title") if text.strip().lower() == "playing now"]
+    assert len(headings) == 1, f"the room says 'Playing now' {len(headings)} times"
+
+    # The song on the left, the people on the right, on one line.
+    boxes = host.js(
+        "return [...document.querySelectorAll('.room-top > .card')].map((card) => {"
+        " const box = card.getBoundingClientRect();"
+        " return { left: box.left, right: box.right, top: box.top, members: card.classList.contains('room-members') }; })"
+    )
+    assert len(boxes) == 2 and not boxes[0]["members"] and boxes[1]["members"], boxes
+    assert boxes[0]["right"] <= boxes[1]["left"] and abs(boxes[0]["top"] - boxes[1]["top"]) < 2, boxes
+
+    # The host has the choice; a member has the answer in words.
+    assert host.count(".room-controls-select") == 1
+    assert guest.count(".room-controls-select") == 0
+    assert "everyone can control playback" in guest.text(".room-header .subtitle")
+    toggle = ".room-now-playing .room-policy-toggle input"
+    assert guest.js(f"return document.querySelector('{toggle}').disabled") is True
+    assert host.js(f"return document.querySelector('{toggle}').disabled") is False
+
+    host.js(
+        "const select = document.querySelector('.room-controls-select');"
+        "select.value = 'host'; select.dispatchEvent(new Event('change', { bubbles: true })); return true"
+    )
+    wait_for(lambda: (api_room(backend, scene.room_id, token) or {}).get("controls") == "host",
+             "the room never took the host's choice")
+    guest.wait(lambda: "the host controls playback" in guest.text(".room-header .subtitle"),
+               "the member's page never heard the rule change")
+    guest.wait(
+        lambda: guest.attr(".room-now-playing .room-card-actions .btn", "aria-disabled") == "true",
+        "the member can still press pause in a host-controlled room",
+    )
+
+    host.click(toggle)
+    wait_for(lambda: (api_room(backend, scene.room_id, token) or {}).get("autoSkip") is True,
+             "the room never took auto-skip")
+    guest.wait(lambda: guest.js(f"return document.querySelector('{toggle}').checked") is True,
+               "the member's page never showed auto-skip on")
+    host.screenshot("room-rules")
+    guest.screenshot("room-rules")
+    for page in (host, guest):
+        page.assert_no_errors("changing the room's rules")
