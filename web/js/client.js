@@ -796,12 +796,25 @@ export class Client {
     return this.get(`/api/v1/rooms/${id}`).then((payload) => payload?.room || payload || {});
   }
 
-  createRoom(name, controls = "everyone", password = "") {
-    return this.post("/api/v1/rooms", { name, controls, password }).then((value) => value || {});
+  /** `mode` is what kind of gathering it is - "speaker", "remote" or
+   *  "hybrid"; left out, the server makes it hybrid. */
+  createRoom(name, controls = "everyone", password = "", mode = "") {
+    return this.post("/api/v1/rooms", { name, controls, password, ...(mode ? { mode } : {}) }).then((value) => value || {});
   }
 
-  joinRoom(roomId, password = "") {
-    return this.post(`/api/v1/rooms/${roomId}/join`, { password }).then((value) => value || {});
+  /** `about` is what the member already said about themselves here - `place`
+   *  and `keep` - so coming back does not lose it. */
+  joinRoom(roomId, password = "", about = {}) {
+    const body = { password };
+    if (about && about.place) body.place = about.place;
+    if (about && about.keep) body.keep = about.keep;
+    return this.post(`/api/v1/rooms/${roomId}/join`, body).then((value) => value || {});
+  }
+
+  /** Say where the caller is listening from (`place`) and what becomes of
+   *  their queued songs when they go (`keep`). */
+  roomMe(roomId, settings = {}) {
+    return this.post(`/api/v1/rooms/${roomId}/me`, settings).then(this.roomSnapshot);
   }
 
   leaveRoom(roomId) {
@@ -852,9 +865,9 @@ export class Client {
     return this.post(`/api/v1/rooms/${roomId}/settings`, settings).then(this.roomSnapshot);
   }
 
-  /** Take an away member out of the room, with what they had queued. Only the
-   *  host may, and only somebody whose connection has dropped. */
-  roomDrop(roomId, memberId) {
+  /** Take a member out of the room, with what they had queued. Only the host
+   *  may, and anybody but themselves. */
+  roomKick(roomId, memberId) {
     return this.del(`/api/v1/rooms/${roomId}/members/${encodeURIComponent(memberId)}`).then(this.roomSnapshot);
   }
 

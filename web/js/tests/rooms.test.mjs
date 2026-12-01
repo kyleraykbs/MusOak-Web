@@ -17,7 +17,11 @@ import {
   mayDrive,
   isHost,
   isAway,
-  dropMember,
+  kickMember,
+  updateMe,
+  meIn,
+  quietHere,
+  needsPlace,
   myQueue,
   offsetFrom,
   driftDecision,
@@ -1478,7 +1482,7 @@ test("somebody who drops out with songs queued is away, and their songs stay", (
   assert.equal(isAway(snapshot, KYLE), false);
 });
 
-test("the host drops somebody who is away, and the room is what the server answers", async (t) => {
+test("the host kicks somebody, and the room is what the server answers", async (t) => {
   t.after(closeRoom);
   const first = item("a1", "first", SAM);
   const room = {
@@ -1489,19 +1493,124 @@ test("the host drops somebody who is away, and the room is what the server answe
   };
   const client = fakeClient({ room, memberId: KYLE });
   const dropped = [];
-  client.roomDrop = (roomId, memberId) => {
+  client.roomKick = (roomId, memberId) => {
     dropped.push({ roomId, memberId });
     return Promise.resolve({ ...room, members: [{ id: KYLE, name: "kyle" }], queues: { [KYLE]: [] }, masterQueue: [] });
   };
   await enterRoom({ client, roomId: "room-1", rejoin: true });
   assert.equal(isAway(currentRoom(), SAM), true);
 
-  await dropMember(SAM);
+  await kickMember(SAM);
   assert.deepEqual(dropped, [{ roomId: "room-1", memberId: SAM }]);
   const after = currentRoom();
   assert.deepEqual(after.members.map((member) => member.id), [KYLE]);
   assert.deepEqual(after.masterQueue, [], "their queued song went with them");
   assert.equal(after.current?.item.id, "a1", "the song that is on is still on");
+});
+
+// A room is one of three kinds of gathering, and each member says - or is told
+// by the kind - where they are. A device in the room with the speaker keeps
+// quiet; the host's is the speaker.
+test("a room's mode and a member's place decide which devices keep quiet", () => {
+  assert.equal(normalizeSnapshot({ id: "r" }).mode, "hybrid", "a room is hybrid unless it says");
+  assert.equal(normalizeSnapshot({ id: "r", mode: "speaker" }).mode, "speaker");
+  const room = (me, members, mode = "hybrid") =>
+    mergeSnapshot(createRoomState({ me }), { id: "r", host: KYLE, mode, members });
+  const members = [
+    { id: KYLE, name: "kyle", place: "here", keep: "leave" },
+    { id: SAM, name: "sam", place: "here", keep: "leave" },
+  ];
+  assert.equal(quietHere(room(SAM, members)), true, "a member with the speaker is muted");
+  assert.equal(quietHere(room(KYLE, members)), false, "the host is the speaker");
+  const elsewhere = [members[0], { id: SAM, name: "sam", place: "remote", keep: "brief" }];
+  assert.equal(quietHere(room(SAM, elsewhere)), false, "somebody elsewhere hears it on their own device");
+  assert.equal(meIn(room(SAM, elsewhere)).keep, "brief");
+
+  // A hybrid room asks everybody but its host, until they have said.
+  const unsaid = [members[0], { id: SAM, name: "sam", keep: "brief" }];
+  assert.equal(needsPlace(room(SAM, unsaid)), true);
+  assert.equal(needsPlace(room(KYLE, [{ id: KYLE, name: "kyle" }, unsaid[1]])), false, "the host is not asked");
+  assert.equal(needsPlace(room(SAM, members)), false, "somebody who has said is not asked again");
+  assert.equal(needsPlace(room(SAM, unsaid, "remote")), false, "only a hybrid room asks");
+
+  // The host changing the kind of room reaches everybody as it happens.
+  const before = room(SAM, members);
+  const after = applyEvent(before, { type: "room_updated", roomId: "r", seq: 4, data: { controls: "host", autoSkip: false, mode: "remote" } });
+  assert.equal(after.mode, "remote");
+});
+
+test("a device beside the speaker is muted by the room and given its sound back", async (t) => {
+  t.after(closeRoom);
+  const player = new FakePlayer();
+  player.mutes = [];
+  player.isMuted = false;
+  player.muted = () => player.isMuted;
+  player.setMuted = (muted, options = {}) => {
+    player.isMuted = Boolean(muted);
+    player.mutes.push({ muted: Boolean(muted), remember: options.remember !== false });
+  };
+  const first = item("a1", "first", KYLE);
+  const room = {
+    ...roomWith(first, { started: true }),
+    mode: "hybrid",
+    members: [{ id: KYLE, name: "kyle", place: "here", keep: "leave" }, { id: SAM, name: "sam", keep: "brief" }],
+  };
+  const client = fakeClient({ room, memberId: SAM });
+  const said = [];
+  client.joinRoom = (roomId, password, about) => {
+    said.push({ ...about });
+    return Promise.resolve({ room: client.roomData, memberId: SAM });
+  };
+  client.roomMe = (roomId, settings) => {
+    const keep = settings.keep || (settings.place === "here" ? "leave" : "brief");
+    client.roomData = {
+      ...client.roomData,
+      members: [client.roomData.members[0], { id: SAM, name: "sam", place: settings.place || meIn(currentRoom()).place, keep }],
+    };
+    return Promise.resolve(client.roomData);
+  };
+  t.after(followWithPlayer(player));
+  await enterRoom({ client, roomId: "room-1", rejoin: true });
+  assert.deepEqual(player.mutes, [], "nobody is muted before they have said where they are");
+  assert.equal(needsPlace(currentRoom()), true);
+
+  await updateMe({ place: "here" });
+  assert.deepEqual(player.mutes, [{ muted: true, remember: false }], "with the speaker: muted, and not as this person's own choice");
+  // Unmuting by hand is not undone by the room a moment later.
+  player.setMuted(false);
+  client.calls.sockets[0].onEvent({ type: "queue_updated", roomId: "room-1", seq: 2, data: { memberId: KYLE, memberQueue: [], master: [] } });
+  assert.equal(player.isMuted, false, "the room does not mute again what its person unmuted");
+
+  // Somewhere else after all, then back beside the speaker: muted afresh.
+  await updateMe({ place: "remote" });
+  await updateMe({ place: "here" });
+  assert.equal(player.isMuted, true);
+
+  // A reconnect says again what this person said, so they are not asked twice.
+  await enterRoom({ client, roomId: "room-1", rejoin: true });
+  assert.deepEqual(said.at(-1), { place: "here", keep: "leave" });
+
+  // Leaving gives the sound back, since it was the room that took it.
+  closeRoom();
+  assert.equal(player.isMuted, false, "the device has its sound back outside the room");
+});
+
+test("somebody the host kicked is told so, and somebody who left with their place held is stepped out", async (t) => {
+  t.after(closeRoom);
+  const first = item("a1", "first", KYLE);
+  const client = fakeClient({ room: roomWith(first, { started: true }), memberId: SAM });
+  await enterRoom({ client, roomId: "room-1", rejoin: true });
+  client.calls.sockets.at(-1).onEvent({ type: "member_left", roomId: "room-1", seq: 2, data: { memberId: SAM, memberCount: 1, kicked: true, by: KYLE } });
+  assert.equal(currentRoom(), null);
+  assert.match(closedRoomReason(), /host removed you/);
+
+  await enterRoom({ client, roomId: "room-1", rejoin: true });
+  // Somebody else going away is only a mark beside their name.
+  client.calls.sockets.at(-1).onEvent({ type: "member_updated", roomId: "room-1", seq: 2, data: { member: { id: KYLE, name: "kyle", away: true }, left: true } });
+  assert.ok(currentRoom());
+  client.calls.sockets.at(-1).onEvent({ type: "member_updated", roomId: "room-1", seq: 3, data: { member: { id: SAM, name: "sam", away: true }, left: true } });
+  assert.equal(currentRoom(), null, "this page is out of a room its person left elsewhere");
+  assert.match(closedRoomReason(), /another device/);
 });
 
 // Somebody listening in two places can leave one of them. Leaving "here" is

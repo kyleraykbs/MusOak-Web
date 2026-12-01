@@ -288,7 +288,7 @@ def create_room(ui, name):
     return room_id
 
 
-def join_room(ui, name):
+def join_room(ui, name, place="remote"):
     """Join a room from the rooms list, the way a person does."""
     ui.goto("/")
     ui.click_tab("Rooms")
@@ -299,7 +299,29 @@ def join_room(ui, name):
     ui.wait_xpath(row, f"{name!r} never appeared in the rooms list")
     ui.click_xpath(row + "//button[contains(@title, 'Join')]", f"Join {name!r}")
     wait_room_view(ui, name)
+    if place is not None:
+        answer_place(ui, place)
     return ui
+
+
+def answer_place(ui, place="remote", timeout=4.0):
+    """Answer a hybrid room's "Where are you listening?", when it asks.
+
+    Every room these tests open is the default kind, which asks each person
+    but its host. Most tests are about the room rather than the question, and
+    answer "somewhere else": the room then plays on this page, as it always
+    did. Somebody the room does not ask - its host on a second device - is
+    simply not asked, so the question not appearing is not a failure.
+    """
+    button = f"#place-{place}"
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if ui.has(button):
+            ui.click(button)
+            ui.wait(lambda: not ui.has(button) or None, "the question about where you are never closed")
+            return True
+        time.sleep(0.05)
+    return False
 
 
 def wait_members(ui, backend, room_id, token, names, message, timeout=20.0):

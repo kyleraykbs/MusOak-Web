@@ -33,7 +33,10 @@ import {
   updateSettings,
   isHost,
   isAway,
-  dropMember,
+  kickMember,
+  updateMe,
+  meIn,
+  needsPlace,
   moveItem,
   followWithPlayer,
 } from "../rooms-state.js";
@@ -189,8 +192,86 @@ function controlsPicker(room) {
   return select;
 }
 
+/** What each kind of room is called where the host picks it, and how a member
+ *  is told which one they are in. */
+const MODES = [
+  { value: "hybrid", pick: "Ask each person where they are", says: "some here, some elsewhere" },
+  { value: "speaker", pick: "One room, one speaker", says: "one room, one speaker" },
+  { value: "remote", pick: "Everyone on their own device", says: "everyone on their own device" },
+];
+
+function modePicker(room) {
+  return h(
+    "select",
+    {
+      class: "input room-mode-select",
+      title: "Where the people in this room are listening from",
+      "aria-label": "Where people are listening from",
+      onchange: (event) => {
+        updateSettings({ mode: event.currentTarget.value }).catch((error) => {
+          report(error);
+          scheduleRedraw();
+        });
+      },
+    },
+    MODES.map((mode) => h("option", { value: mode.value, text: mode.pick, selected: room.mode === mode.value }))
+  );
+}
+
+/** What becomes of this person's queued songs when they go, in their words. */
+const KEEPS = [
+  { value: "always", text: "Keep them, even after I leave" },
+  { value: "leave", text: "Keep them if I drop out, remove when I leave" },
+  { value: "brief", text: "Remove when I leave, or after 3 min offline" },
+];
+
+/** This person's own settings in the room: where they are, and what to do with
+ *  their songs. The host is the speaker, so only says the second. */
+function mySettings(room) {
+  const mine = meIn(room);
+  if (!mine) return null;
+  const save = (settings) => updateMe(settings).catch((error) => {
+    report(error);
+    scheduleRedraw();
+  });
+  const place = isHost(room)
+    ? null
+    : h(
+        "label",
+        { class: "room-me-field" },
+        h("span", { class: "subtitle", text: "I am" }),
+        h(
+          "select",
+          {
+            class: "input room-place-select",
+            title: "With the speaker, this device stays muted",
+            onchange: (event) => save({ place: event.currentTarget.value }),
+          },
+          mine.place ? null : h("option", { value: "", text: "Choose…", selected: true, disabled: true }),
+          h("option", { value: "here", text: "In the room with the speaker (muted here)", selected: mine.place === "here" }),
+          h("option", { value: "remote", text: "Somewhere else (playing here)", selected: mine.place === "remote" })
+        )
+      );
+  const keep = h(
+    "label",
+    { class: "room-me-field" },
+    h("span", { class: "subtitle", text: "My songs" }),
+    h(
+      "select",
+      {
+        class: "input room-keep-select",
+        title: "What happens to the songs you queued when you go. The song that is playing always finishes.",
+        onchange: (event) => save({ keep: event.currentTarget.value }),
+      },
+      KEEPS.map((option) => h("option", { value: option.value, text: option.text, selected: mine.keep === option.value }))
+    )
+  );
+  return h("div", { class: "room-me" }, place, keep);
+}
+
 function header(room) {
-  const policy = room.controls === "everyone" ? "everyone can control playback" : "the host controls playback";
+  const drives = room.controls === "everyone" ? "everyone can control playback" : "the host controls playback";
+  const policy = `${drives} · ${(MODES.find((mode) => mode.value === room.mode) || MODES[0]).says}`;
   const mine = isHost(room);
   const actions = h("div", { class: "room-card-actions" },
     h("button", { class: "btn", text: "Invite", title: `Invite friends to “${room.name}”`, onclick: () => inviteFriendsToRoom(room) }),
@@ -209,8 +290,10 @@ function header(room) {
     mine
       ? h("div", { class: "room-header-policy" },
           h("div", { class: "subtitle", text: headcount(room) }),
-          controlsPicker(room))
-      : h("div", { class: "subtitle", text: `${headcount(room)} · ${policy}` })
+          controlsPicker(room),
+          modePicker(room))
+      : h("div", { class: "subtitle", text: `${headcount(room)} · ${policy}` }),
+    mySettings(room)
   );
 }
 
@@ -517,15 +600,15 @@ function members(room) {
           h("div", { class: "title", text: nameOf(room, member.id) }),
           h("div", { class: "subtitle", text: `${marks.length ? marks.join(", ") : "listening"}${queued}` })
         ),
-        // Somebody away keeps their songs in the order until they come back or
-        // their songs run out. When they are not coming back, the host says so.
-        member.away && isHost(room)
+        // The host can take anybody else out: somebody away whose songs are
+        // still taking turns, or somebody here who should not be.
+        isHost(room) && member.id !== room.me
           ? h("button", {
               class: "btn small",
-              "data-action": "drop-member",
-              text: "Drop",
+              "data-action": "kick-member",
+              text: "Kick",
               title: "Take them and the songs they queued out of the room",
-              onclick: () => askToDrop(room, member, upcoming.length),
+              onclick: () => askToKick(room, member, upcoming.length),
             })
           : null
       )
@@ -621,33 +704,70 @@ function report(error) {
   banner(error && error.message ? error.message : String(error), "error");
 }
 
-/** The host dropping somebody who is away: their queued songs go with them, so
- *  it is asked first. */
-function askToDrop(room, member, queued) {
+/** The host kicking somebody: their queued songs go with them, so it is asked
+ *  first. */
+function askToKick(room, member, queued) {
   const name = nameOf(room, member.id);
   const songs = queued === 1 ? "the 1 song they queued goes" : `the ${queued} songs they queued go`;
+  const who = member.away ? `${name} is away. ` : "";
   dialog({
-    title: `Drop ${name} from the room?`,
+    title: `Kick ${name} from the room?`,
     body: h("p", {
       class: "dialog-intro",
       text: queued
-        ? `${name} is away. If you drop them, ${songs} with them. The song that is playing carries on, and they can join again whenever they are back.`
-        : `${name} is away. The song that is playing carries on, and they can join again whenever they are back.`,
+        ? `${who}If you kick them, ${songs} with them. The song that is playing carries on, and they can join again.`
+        : `${who}The song that is playing carries on, and they can join again.`,
     }),
     actions: [
       { label: "Cancel" },
       {
-        id: "drop-member",
-        label: `Drop ${name}`,
+        id: "kick-member",
+        label: `Kick ${name}`,
         class: "destructive",
         onClick: () => act(async () => {
-          await dropMember(member.id);
-          toast(`dropped ${name} from the room`);
+          await kickMember(member.id);
+          toast(`kicked ${name} from the room`);
         }),
       },
     ],
   });
 }
+
+// A hybrid room asks each person where they are, once, wherever in the app
+// they happen to be when they join.
+let askingPlaceFor = "";
+
+function askPlaceIfNeeded(room) {
+  if (!room || !needsPlace(room)) {
+    if (!room) askingPlaceFor = "";
+    return;
+  }
+  if (askingPlaceFor === room.roomId) return;
+  askingPlaceFor = room.roomId;
+  let answer = "";
+  dialog({
+    title: "Where are you listening?",
+    body: h(
+      "div",
+      { class: "room-place-question" },
+      h("p", { class: "dialog-intro", text: `“${room.name || "This room"}” has people in the room with its speaker and people elsewhere.` }),
+      h("p", { class: "dialog-intro", text: "With the speaker, this device is muted and the songs you queue stay in line even if your phone locks. Somewhere else, the room plays here, and your songs are dropped if you are offline for 3 minutes." }),
+      h("p", { class: "subtitle", text: "You can change either in the room at any time." })
+    ),
+    actions: [
+      { id: "place-here", label: "In the room with the speaker", onClick: () => { answer = "here"; } },
+      { id: "place-remote", label: "Somewhere else", class: "suggested", onClick: () => { answer = "remote"; } },
+    ],
+    // Closing it without choosing is choosing to hear the room here, which is
+    // what a room did before it asked.
+    onClose: () => {
+      if (currentRoom()?.roomId !== room.roomId) return;
+      updateMe({ place: answer || "remote" }).catch(report);
+    },
+  });
+}
+
+if (typeof document !== "undefined") subscribe(askPlaceIfNeeded);
 
 /**
  * Where a leave should happen, for somebody listening in more than one place:

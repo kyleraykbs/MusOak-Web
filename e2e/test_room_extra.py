@@ -9,16 +9,20 @@ from __future__ import annotations
 
 import os
 import time
+import uuid
 
 import pytest
 
 from journeys import press
 from test_library import wait_sounding
+from conftest import sign_in_ui
 from rooms_helpers import (
     api_room,
     current_item,
     in_room_mode,
     item_ids,
+    join_room,
+    make_member,
     open_scene,
     queue_favourites,
     wait_for,
@@ -362,7 +366,7 @@ def test_the_host_sets_the_rooms_rules_from_inside_it(host, guest, backend, medi
         page.assert_no_errors("changing the room's rules")
 
 
-def test_a_member_who_drops_out_keeps_their_songs_until_the_host_drops_them(host, guest, backend, media_factory):
+def test_a_member_who_drops_out_keeps_their_songs_until_the_host_kicks_them(host, guest, backend, media_factory):
     """A phone lets go of its connection behind the lock screen; its songs stay.
 
     The room used to take a member out, and what they had queued with them,
@@ -410,7 +414,7 @@ def test_a_member_who_drops_out_keeps_their_songs_until_the_host_drops_them(host
     host.wait(lambda: host.count(away_songs) == 2 or None,
               f"the away member's two waiting songs are not greyed: {host.count(away_songs)}")
     assert host.count(".room-queue .queue-panel[data-panel='room'] .row.now.away") == 0, "the song on is greyed"
-    assert host.count(f"{away_member} button[data-action='drop-member']") == 1
+    assert host.count(f"{away_member} button[data-action='kick-member']") == 1
     host.screenshot("away-member")
 
     # Back again: nothing was lost, and nothing is grey.
@@ -422,18 +426,18 @@ def test_a_member_who_drops_out_keeps_their_songs_until_the_host_drops_them(host
     assert len(room()["queues"].get(guest_id) or []) == 3, "coming back lost the queue"
     host.wait(lambda: host.count(away_member) == 0 and host.count(away_songs) == 0 or None,
               "the host's page still shows the member as away")
-    # Somebody who is here has no Drop button.
-    assert host.count("button[data-action='drop-member']") == 0
+    # The host can kick anybody but themselves, here or away.
+    assert host.count("button[data-action='kick-member']") == 1
 
     # Gone again, and this time the host says they are not coming back.
     drop_out()
-    host.wait(lambda: host.count(f"{away_member} button[data-action='drop-member']") == 1 or None,
-              "the host was never offered Drop")
-    host.click(f"{away_member} button[data-action='drop-member']")
+    host.wait(lambda: host.count(f"{away_member} button[data-action='kick-member']") == 1 or None,
+              "the host was never offered Kick")
+    host.click(f"{away_member} button[data-action='kick-member']")
     host.wait_xpath("//*[contains(@class,'dialog')]//*[contains(., '2 songs they queued')]",
                     "dropping somebody never said what goes with them")
     host.screenshot("drop-dialog")
-    host.click_xpath("//*[contains(@class,'dialog')]//button[starts-with(normalize-space(.), 'Drop ')]", "Drop")
+    host.click_xpath("//*[contains(@class,'dialog')]//button[starts-with(normalize-space(.), 'Kick ')]", "Kick")
     wait_for(lambda: room() and other() is None, "the dropped member is still in the room")
     now = room()
     assert not now.get("masterQueue"), f"the dropped member's songs are still to come: {now.get('masterQueue')}"
@@ -441,3 +445,116 @@ def test_a_member_who_drops_out_keeps_their_songs_until_the_host_drops_them(host
     host.wait(lambda: host.count(".room-members .row") == 1 or None, "the host's page still lists the dropped member")
     host.wait(lambda: _sounding_title(host) or None, "the host stopped hearing the song that was on", timeout=20)
     host.assert_no_errors("a member dropping out and being dropped")
+
+
+def _open_room(ui, name, mode):
+    """Create a room of a chosen kind, from the form a person uses."""
+    ui.goto("/")
+    ui.click_tab("Rooms")
+    ui.type("input[placeholder='New room name']", name)
+    ui.js(
+        "const select = document.querySelector('#room-mode'); select.value = arguments[0];"
+        "select.dispatchEvent(new Event('change', { bubbles: true })); return select.value",
+        mode,
+    )
+    ui.click_text("Create", css="button")
+    room_id = ui.wait(
+        lambda: ((ui.storage() or {}).get("room") or {}).get("roomId") or "",
+        f"creating {name!r} never left a room in this session",
+    )
+    wait_room_view(ui, name)
+    return room_id
+
+
+def _muted(ui):
+    return bool((ui.player() or {}).get("muted"))
+
+
+def test_a_room_with_one_speaker_keeps_everyone_elses_device_quiet(host, guest, backend, media_factory):
+    """One room, one speaker: the host's device plays, a member's is muted.
+
+    The kind of room is chosen where it is made and can be changed inside it.
+    A member can say they are somewhere else after all, which gives them their
+    sound back; a hybrid room asks instead of deciding; and the host can take
+    anybody out, which the one taken out is told.
+    """
+    host_member = make_member(backend, media_factory, prefix="host", tracks=1, seconds=120)
+    guest_member = make_member(backend, media_factory, prefix="guest", tracks=1, seconds=120)
+    sign_in_ui(host, host_member)
+    sign_in_ui(guest, guest_member)
+    token = host_member.token
+    name = f"room-{uuid.uuid4().hex[:6]}"
+    room_id = _open_room(host, name, "speaker")
+
+    def member(which):
+        room = api_room(backend, room_id, token) or {}
+        for entry in room.get("members") or []:
+            if (entry.get("id") == room.get("host")) == (which == "host"):
+                return entry
+        return {}
+
+    assert (api_room(backend, room_id, token) or {}).get("mode") == "speaker"
+    # A speaker room does not ask: everybody who joins is with the speaker.
+    join_room(guest, name, place=None)
+    wait_for(lambda: member("guest").get("place") == "here", f"the member is not with the speaker: {member('guest')}")
+    assert member("guest").get("keep") == "leave"
+    assert not guest.has("#place-remote"), "a speaker room asked where the member is"
+    in_room_mode(guest, room_id)
+    in_room_mode(host, room_id)
+    queue_favourites(host, name)
+    wait_playing(host, backend, room_id, token, "the room never started")
+    guest.wait(lambda: _muted(guest) or None, "the member's device was not muted beside the speaker", timeout=25)
+    assert not _muted(host), "the host's device is the speaker, and was muted"
+    guest.click_tab("Rooms")
+    wait_room_view(guest, name)
+    assert guest.js("return document.querySelector('.room-place-select').value") == "here"
+    assert guest.js("return document.querySelector('.room-keep-select').value") == "leave"
+    assert host.count(".room-place-select") == 0, "the host was asked where they are"
+    guest.screenshot("speaker-room-member")
+
+    # Somewhere else after all: the room plays here, and the songs wait less.
+    guest.js(
+        "const select = document.querySelector('.room-place-select'); select.value = 'remote';"
+        "select.dispatchEvent(new Event('change', { bubbles: true })); return true"
+    )
+    wait_for(lambda: member("guest").get("place") == "remote" and member("guest").get("keep") == "brief",
+             f"saying 'somewhere else' never reached the room: {member('guest')}")
+    guest.wait(lambda: not _muted(guest) or None, "the member's device stayed muted after they said they were elsewhere")
+
+    # And what to do with their songs is theirs to say on its own.
+    guest.js(
+        "const select = document.querySelector('.room-keep-select'); select.value = 'always';"
+        "select.dispatchEvent(new Event('change', { bubbles: true })); return true"
+    )
+    wait_for(lambda: member("guest").get("keep") == "always", f"the songs setting never reached the room: {member('guest')}")
+    assert member("guest").get("place") == "remote"
+
+    # The host makes it a room that asks. Nobody already in it is moved.
+    host.click_tab("Rooms")
+    wait_room_view(host, name)
+    host.js(
+        "const select = document.querySelector('.room-mode-select'); select.value = 'hybrid';"
+        "select.dispatchEvent(new Event('change', { bubbles: true })); return true"
+    )
+    wait_for(lambda: (api_room(backend, room_id, token) or {}).get("mode") == "hybrid", "the mode never changed")
+    assert member("guest").get("place") == "remote"
+
+    # The host can kick somebody who is here; they are told, and can come back.
+    host.click(".room-members button[data-action='kick-member']")
+    host.click_xpath("//*[contains(@class,'dialog')]//button[starts-with(normalize-space(.), 'Kick ')]", "Kick")
+    wait_for(lambda: not member("guest"), "the kicked member is still in the room")
+    guest.wait(lambda: "host removed you" in (guest.text("body") or "") or None,
+               "the kicked member's page never said what happened", timeout=20)
+    guest.wait(lambda: not _muted(guest) or None, "a member out of the room is still muted")
+
+    # Coming back to what is now a hybrid room: it asks, and the answer mutes.
+    join_room(guest, name, place=None)
+    guest.wait(lambda: guest.has("#place-here") or None, "the hybrid room never asked where the member is")
+    guest.screenshot("where-are-you")
+    assert not _muted(guest), "the member was muted before saying where they are"
+    guest.click("#place-here")
+    wait_for(lambda: member("guest").get("place") == "here" and member("guest").get("keep") == "leave",
+             f"the answer never reached the room: {member('guest')}")
+    guest.wait(lambda: _muted(guest) or None, "answering 'with the speaker' did not mute the device")
+    for page in (host, guest):
+        page.assert_no_errors("a room with one speaker")

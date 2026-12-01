@@ -25,6 +25,32 @@ import { toast } from "./dom.js";
 export const CONTROLS_HOST = "host";
 export const CONTROLS_EVERYONE = "everyone";
 
+/** What kind of gathering a room is. */
+export const MODE_SPEAKER = "speaker";
+export const MODE_REMOTE = "remote";
+export const MODE_HYBRID = "hybrid";
+
+/** Where a member is listening from. */
+export const PLACE_HERE = "here";
+export const PLACE_REMOTE = "remote";
+
+/** What becomes of a member's queued songs when they go. */
+export const KEEP_ALWAYS = "always";
+export const KEEP_LEAVE = "leave";
+export const KEEP_BRIEF = "brief";
+
+function normalizeMode(value) {
+  return value === MODE_SPEAKER || value === MODE_REMOTE ? value : MODE_HYBRID;
+}
+
+function normalizePlace(value) {
+  return value === PLACE_HERE || value === PLACE_REMOTE ? value : "";
+}
+
+function normalizeKeep(value) {
+  return value === KEEP_ALWAYS || value === KEEP_LEAVE || value === KEEP_BRIEF ? value : "";
+}
+
 /** The event names the server publishes. */
 export const EVENTS = {
   memberJoined: "member_joined",
@@ -118,6 +144,11 @@ export function normalizeMember(raw) {
     // Their connection dropped while they had songs queued: still in the room,
     // songs and all, but not here.
     away: Boolean(source.away),
+    // "here" is in the room with the speaker, where this device stays quiet;
+    // "remote" is anywhere else. Empty until a hybrid room's member has said.
+    place: normalizePlace(source.place),
+    // What becomes of their queued songs when they go.
+    keep: normalizeKeep(source.keep),
   };
 }
 
@@ -173,6 +204,7 @@ export function createRoomState(initial = {}) {
     name: "",
     host: "",
     controls: CONTROLS_HOST,
+    mode: MODE_HYBRID,
     autoSkip: false,
     createdAtMs: 0,
     members: [],
@@ -203,6 +235,7 @@ export function normalizeSnapshot(raw) {
     name: str(room.name),
     host: str(room.host),
     controls: room.controls === CONTROLS_EVERYONE ? CONTROLS_EVERYONE : CONTROLS_HOST,
+    mode: normalizeMode(room.mode),
     autoSkip: Boolean(room.autoSkip),
     createdAtMs: num(room.createdAtMs),
     members,
@@ -369,8 +402,9 @@ export function applyEvent(state, event) {
         ? CONTROLS_EVERYONE
         : data.controls === CONTROLS_HOST ? CONTROLS_HOST : state.controls;
       const autoSkip = data.autoSkip === undefined ? state.autoSkip : Boolean(data.autoSkip);
-      if (controls === state.controls && autoSkip === state.autoSkip) return state;
-      return { ...state, ...stamp, controls, autoSkip };
+      const mode = data.mode === undefined ? state.mode : normalizeMode(data.mode);
+      if (controls === state.controls && autoSkip === state.autoSkip && mode === state.mode) return state;
+      return { ...state, ...stamp, controls, autoSkip, mode };
     }
 
     case EVENTS.playback: {
@@ -457,6 +491,26 @@ export function nameOf(state, memberId) {
 export function isAway(state, memberId) {
   const id = str(memberId);
   return Boolean(id) && list(state && state.members).some((entry) => entry.id === id && entry.away);
+}
+
+/** This page's own member in the room, or null. */
+export function meIn(state) {
+  const id = str(state && state.me);
+  return (id && list(state && state.members).find((entry) => entry.id === id)) || null;
+}
+
+/** Whether this page should keep quiet: its person is in the room with the
+ *  speaker, and it is not the speaker. The host's device is the one playing. */
+export function quietHere(state) {
+  const mine = meIn(state);
+  return Boolean(mine) && mine.place === PLACE_HERE && str(state.host) !== mine.id;
+}
+
+/** Whether this person has yet to say where they are listening from: a hybrid
+ *  room asks everybody but its host. */
+export function needsPlace(state) {
+  const mine = meIn(state);
+  return Boolean(mine) && state.mode === MODE_HYBRID && !mine.place && str(state.host) !== mine.id;
 }
 
 /** Whether one member may pause, skip or seek here. */
@@ -583,6 +637,7 @@ export function retryItem(itemId = "") {
 }
 
 function publish() {
+  if (active) followSelf(active);
   const room = currentRoom();
   for (const handler of [...listeners]) {
     try {
@@ -610,8 +665,11 @@ export async function enterRoom({ client, roomId, password = "", onLeave = null,
   if (!rejoin && active && active.client === client && active.roomId === id) return active.state;
 
   // Join first, and only then let go of the room we were in: a wrong password
-  // must not cost you the room you are already following.
-  const payload = await client.joinRoom(id, password);
+  // must not cost you the room you are already following. What this person
+  // said about themselves in this room goes with the join: the room we are in,
+  // or the one a reload remembered.
+  const about = aboutMe(id);
+  const payload = await client.joinRoom(id, password, about);
   if (active) closeRoom();
 
   const joined = (payload && payload.room) || {};
@@ -634,14 +692,79 @@ export async function enterRoom({ client, roomId, password = "", onLeave = null,
     // join answer, is where the stream starts.
     seq: 0,
     state: createRoomState({ me: memberId, connected: false }),
+    // What this person has said about themselves here, as last heard from the
+    // server; a re-join says it again.
+    about: { place: "", keep: "" },
+    // Whether this room has asked the player to keep quiet, and whether it
+    // was the room that muted it (so leaving gives the sound back).
+    quiet: false,
+    mutedByRoom: false,
   };
   active.state = mergeSnapshot(active.state, joined);
   active.seq = num(active.state.seq);
   // So a reload can put us back in this room, and the bar can say which one.
-  rememberRoom({ roomId: active.roomId, name: str(joined.name), password });
+  active.name = str(joined.name);
+  rememberRoom({ roomId: active.roomId, name: active.name, password });
   connect(active);
   publish();
   return active.state;
+}
+
+/** What this person said about themselves in a room: from the room we are in,
+ *  else from the one this browser remembers being in. */
+function aboutMe(roomId) {
+  if (active && active.roomId === roomId && active.about) return { ...active.about };
+  const remembered = state.room;
+  if (remembered && remembered.roomId === roomId) {
+    return { place: normalizePlace(remembered.place), keep: normalizeKeep(remembered.keep) };
+  }
+  return { place: "", keep: "" };
+}
+
+/** Keep up with what the server says about this page's own member: remember
+ *  it for the next join, and mute or unmute the player to match. */
+function followSelf(connection) {
+  if (!connection || connection.closed) return;
+  const mine = meIn(connection.state);
+  if (mine && (mine.place !== connection.about.place || mine.keep !== connection.about.keep)) {
+    connection.about = { place: mine.place, keep: mine.keep };
+    rememberRoom({
+      roomId: connection.roomId, name: str(connection.state.name) || str(connection.name),
+      password: connection.password, place: mine.place, keep: mine.keep,
+    });
+  }
+  syncQuiet(connection);
+}
+
+/**
+ * Mute this page while its person is in the room with the speaker.
+ *
+ * It acts on the change, not on the state: somebody who unmutes their phone to
+ * hear a bit for themselves is not muted again a second later. Leaving, or
+ * saying they are somewhere else, gives the sound back - but only when it was
+ * the room that took it.
+ */
+function syncQuiet(connection) {
+  const player = plugin && plugin.player;
+  if (!player || typeof player.setMuted !== "function") return;
+  const quiet = quietHere(connection.state);
+  if (quiet === connection.quiet) return;
+  connection.quiet = quiet;
+  if (quiet) {
+    if (!player.muted?.()) {
+      connection.mutedByRoom = true;
+      player.setMuted(true, { remember: false });
+    }
+    return;
+  }
+  releaseQuiet(connection);
+}
+
+function releaseQuiet(connection) {
+  if (!connection.mutedByRoom) return;
+  connection.mutedByRoom = false;
+  const player = plugin && plugin.player;
+  if (player && typeof player.setMuted === "function" && player.muted?.()) player.setMuted(false);
 }
 
 /**
@@ -672,6 +795,8 @@ export function closeRoom(reason = "") {
   clearTimeout(resyncTimer);
   resyncTimer = 0;
   closedReason = str(reason);
+  releaseQuiet(connection);
+  connection.quiet = false;
   // The room is over for this page, so the player is given back. Detaching the
   // follower is not enough: it only unlinks the room (and the unmount path must
   // not stop the music while the room is still being followed), so what the
@@ -799,6 +924,13 @@ function onMessage(connection, message) {
   // on following a room that would refuse its next command.
   if (type === EVENTS.memberLeft && mine && connection.state.me
     && str(message.data && message.data.memberId) === connection.state.me) {
+    closeRoom(message.data.kicked ? "The host removed you from this room." : "You left this room from another device.");
+    return;
+  }
+  // The same leave from somebody who asked for their place to be held: they
+  // are still listed, away, with their songs - and this page is still out.
+  if (type === EVENTS.memberUpdated && mine && connection.state.me && message.data && message.data.left
+    && str(message.data.member && message.data.member.id) === connection.state.me) {
     closeRoom("You left this room from another device.");
     return;
   }
@@ -859,7 +991,7 @@ function scheduleReconnect(connection) {
 async function rejoin(connection) {
   if (!connection || connection.closed || active !== connection) return;
   try {
-    const payload = await connection.client.joinRoom(connection.roomId, connection.password);
+    const payload = await connection.client.joinRoom(connection.roomId, connection.password, connection.about);
     if (active !== connection || connection.closed) return;
     const memberId = str(payload && payload.memberId);
     if (memberId) connection.client.memberId = memberId;
@@ -999,10 +1131,16 @@ export function updateSettings(settings = {}) {
   return command(({ client, roomId }) => client.roomSettings(roomId, settings));
 }
 
-/** Take an away member, and the songs they queued, out of the room. The
- *  host's to do, and only to somebody who is away. */
-export function dropMember(memberId) {
-  return command(({ client, roomId }) => client.roomDrop(roomId, str(memberId)));
+/** Take a member, and the songs they queued, out of the room. The host's to
+ *  do, to anybody but themselves. */
+export function kickMember(memberId) {
+  return command(({ client, roomId }) => client.roomKick(roomId, str(memberId)));
+}
+
+/** Say where this person is listening from (`place`) and what becomes of
+ *  their queued songs when they go (`keep`). */
+export function updateMe(settings = {}) {
+  return command(({ client, roomId }) => client.roomMe(roomId, settings));
 }
 
 /** Tell the room this member could not fetch its song. Not a command anyone
@@ -1068,6 +1206,9 @@ export function followWithPlayer(playbackPlayer) {
     requestSync();
   });
   ensureTicker();
+  // The room may already have said this page should keep quiet, before there
+  // was a player to tell.
+  if (active) syncQuiet(active);
   return detachPlugin;
 }
 

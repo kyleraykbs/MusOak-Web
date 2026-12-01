@@ -1,5 +1,19 @@
 # Decisions
 
+## 2026-12-01 A room asks where you are, mutes you beside its speaker, and lets the host kick
+- Decision: rooms are created as "Ask each person" (hybrid, default), "One room,
+  one speaker" or "Everyone on their own device"; the host can change it in the
+  room. A hybrid room asks each non-host "Where are you listening?" once (closing
+  the question means "somewhere else"). Each person has "I am" and "My songs"
+  dropdowns in the room header. A page whose person is `here` and is not the host
+  is muted by the room (`setMuted(true, { remember: false })`, so it is not saved
+  as their own choice), only on the change, and unmuted on leaving or saying they
+  are elsewhere - and only if the room was what muted it. What a person said is
+  remembered with the room and sent again on every join. The host has Kick on
+  everybody else; a kicked page says "The host removed you from this room."
+- Why: Kyle's speaker/remote/hybrid request (2026-12-01).
+- Reversible: yes.
+
 ## 2026-12-01 Somebody away is shown, greyed, and the host can drop them
 - Decision: a member the server marks `away` (connection dropped with songs
   queued) is listed in Listening as "away", their waiting songs are greyed in

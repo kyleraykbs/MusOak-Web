@@ -155,6 +155,13 @@ function openPanel() {
     h("option", { value: "everyone", text: "Everyone controls", selected: true }),
     h("option", { value: "host", text: "Host controls" })
   );
+  const mode = h(
+    "select",
+    { class: "input", title: "Where the people in the room are listening from" },
+    h("option", { value: "hybrid", text: "Ask each person", selected: true }),
+    h("option", { value: "speaker", text: "One room, one speaker" }),
+    h("option", { value: "remote", text: "Everyone on their own device" })
+  );
   const password = h("input", {
     class: "input",
     type: "password",
@@ -162,7 +169,7 @@ function openPanel() {
     autocomplete: "new-password",
     title: "Leave empty for a room anyone may join",
   });
-  const create = () => createRoom(name, controls, password);
+  const create = () => createRoom(name, controls, password, mode);
 
   name.addEventListener("keydown", (event) => {
     if (event.key === "Enter") create();
@@ -179,6 +186,7 @@ function openPanel() {
       { class: "form-row" },
       field("room-name", "Room", name),
       field("room-controls", "Controls", controls, { flex: "0 0 180px" }),
+      field("room-mode", "Listening", mode, { flex: "0 0 230px" }),
       field("room-password", "Password", password),
       h("button", { class: "btn suggested", text: "Create", onclick: create })
     )
@@ -309,7 +317,7 @@ function report(error) {
   banner(error && error.message ? error.message : String(error), "error");
 }
 
-function createRoom(nameInput, controlsSelect, passwordInput) {
+function createRoom(nameInput, controlsSelect, passwordInput, modeSelect = null) {
   const client = currentClient();
   const name = nameInput.value.trim();
   if (!client) {
@@ -326,7 +334,7 @@ function createRoom(nameInput, controlsSelect, passwordInput) {
   passwordInput.value = "";
   Promise.resolve()
     .then(async () => {
-      const payload = await client.createRoom(name, controls, password);
+      const payload = await client.createRoom(name, controls, password, modeSelect ? modeSelect.value : "");
       const room = payload?.room || {};
       await join(room.id || "", password, room.name || name);
       loadRooms();

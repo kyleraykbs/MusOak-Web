@@ -1115,8 +1115,14 @@ class Player {
     if (this.audio) this.audio.volume = this._elementVolume();
   }
 
-  setMuted(muted) {
+  /**
+   * Mute or unmute. `remember: false` is a mute that is not this person's own
+   * choice - a room keeping this device quiet beside its speaker - so it is
+   * not what the next visit starts with.
+   */
+  setMuted(muted, { remember = true } = {}) {
     this._muted = Boolean(muted);
+    this._borrowedMute = this._muted && !remember;
     this._applyVolume();
   }
 
@@ -3009,8 +3015,9 @@ class Player {
     this._rememberTimer = setTimeout(() => {
       const saved = session();
       const sameVolume = Math.abs((Number(saved.volume) || 0) - this._volume) < 0.001;
-      if (sameVolume && Boolean(saved.muted) === this._muted) return;
-      updateSession({ volume: this._volume, muted: this._muted });
+      const muted = this._muted && !this._borrowedMute;
+      if (sameVolume && Boolean(saved.muted) === muted) return;
+      updateSession({ volume: this._volume, muted });
     }, REMEMBER_MS);
   }
 

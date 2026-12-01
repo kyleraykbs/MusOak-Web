@@ -959,7 +959,8 @@ img.art[data-loading="true"] {
 .room-top > .card { margin: 0; min-width: 0; }
 .room-header-policy { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .room-header-policy > .subtitle { margin: 0; }
-.room-header-policy select.room-controls-select { flex: 0 1 auto; width: auto; max-width: 100%; padding-block: 5px; }
+.room-header-policy select.room-controls-select,
+.room-header-policy select.room-mode-select { flex: 0 1 auto; width: auto; max-width: 100%; padding-block: 5px; }
 .room-now-playing > .room-policy-toggle { margin-top: 4px; }
 .room-status-message { padding: 0 4px 8px; }
 .provider-playlist-section-title { margin-top: 10px; }
@@ -1647,6 +1648,12 @@ body:has(.drawer:not([hidden])) .player-bar > .btn[title="Open the room"] { disp
    classes, because `.row .title` sets the colour too. */
 .row .title.queued-mine { color: var(--green); }
 .row .title.queued-other { color: var(--orange); }
+/* This person's own settings in a room: two labelled dropdowns that sit side
+   by side and stack when there is no room for both. */
+.room-me { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-top: 10px; }
+.room-me-field { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1 1 280px; }
+.room-me-field > .subtitle { flex: none; }
+.room-me-field > select { min-width: 0; flex: 1 1 auto; }
 /* Somebody whose connection dropped: they and the songs they queued are kept,
    and greyed. The title loses its who-queued-it colour with the rest, and a
    button on the row - the host's Drop - stays as plain as any other. */

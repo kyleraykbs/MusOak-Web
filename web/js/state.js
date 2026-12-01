@@ -232,6 +232,8 @@ export function loadLocal() {
             roomId: stored.room.roomId,
             name: typeof stored.room.name === "string" ? stored.room.name : "",
             password: typeof stored.room.password === "string" ? stored.room.password : "",
+            place: typeof stored.room.place === "string" ? stored.room.place : "",
+            keep: typeof stored.room.keep === "string" ? stored.room.keep : "",
           }
         : null;
   }
@@ -241,7 +243,16 @@ export function loadLocal() {
 export function rememberRoom(room) {
   const roomId = room && typeof room.roomId === "string" ? room.roomId : "";
   state.room = roomId
-    ? { roomId, name: typeof room.name === "string" ? room.name : "", password: typeof room.password === "string" ? room.password : "" }
+    ? {
+        roomId,
+        name: typeof room.name === "string" ? room.name : "",
+        password: typeof room.password === "string" ? room.password : "",
+        // What this person said about themselves in the room: where they are
+        // listening from and what to do with their songs. A reload or a
+        // reconnect says it again rather than asking them again.
+        place: typeof room.place === "string" ? room.place : "",
+        keep: typeof room.keep === "string" ? room.keep : "",
+      }
     : null;
   saveLocal();
 }
