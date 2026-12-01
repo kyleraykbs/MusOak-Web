@@ -24,7 +24,7 @@ import { platformFilter, enabledPlatforms } from "../platforms.js";
  * from making somebody type it. The handle comes back so the caller can take
  * the question down again when it stops being about anything.
  */
-export function findSourceDialog(track, { onDone, query = "" } = {}) {
+export function findSourceDialog(track, { onDone, onClose, query = "" } = {}) {
   const client = currentClient();
   if (!client || !track?.id) return;
 
@@ -127,6 +127,7 @@ export function findSourceDialog(track, { onDone, query = "" } = {}) {
       results
     ),
     actions: [{ label: "Close", onClick: () => close() }],
+    onClose: () => onClose?.(),
     onOpen: () => {
       input.focus();
       if (query) {

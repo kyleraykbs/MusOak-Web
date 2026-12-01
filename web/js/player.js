@@ -1917,6 +1917,13 @@ class Player {
 
   /** The next song in the queue, after one that will not play. */
   _skipFailed() {
+    // In a room the next song is the room's to start: jumping to it here put
+    // this member a song ahead of everybody, and the room pulled them back or
+    // followed them - a song cut off part way for the rest of the room.
+    if (this._room && !this._room.hostPlayback) {
+      this._giveUp();
+      return false;
+    }
     for (let index = this._index + 1; index < this.queue.length; index += 1) {
       this._error = "";
       this.jumpTo(index, { autoplay: true });
@@ -2990,7 +2997,11 @@ class Player {
     // A song with nothing to play is a dead end, and finding a source is the
     // way out of it: the search that attaches one opens right here, and when it
     // has attached one the track is tried again.
-    if (error?.status === 409) {
+    //
+    // Not in a room: there the song is the room's, and the question goes to
+    // whoever queued it or leads the room (see views/rooms.js), not to every
+    // phone in it at once.
+    if (error?.status === 409 && !this._room) {
       findSourceDialog(this.current(), { onDone: () => this.retryCurrent() });
     }
   }

@@ -37,6 +37,7 @@ import {
   setStatusNotice,
   setUnplayableNotice,
   retryItem,
+  holdUnplayable,
 } from "../rooms-state.js";
 
 const KYLE = "member-kyle";
@@ -1427,6 +1428,46 @@ test("a song that could not be fetched here is reported to the room, not retried
   });
   player.failed = false;
   assert.ok(await waitFor(() => player.plays.length === 2 && player.current()?.id === next.trackId), "the next song is loaded");
+});
+
+// The song's owner (or the host) is asked to find it a source, and the room
+// waits while they look: telling it this member cannot play the song while the
+// question is up is what moved the room on under the question, part way in.
+test("the room waits while somebody here finds a song a source", async (t) => {
+  t.after(closeRoom);
+  t.after(() => setUnplayableNotice(null));
+  const player = new FakePlayer();
+  player.failed = false;
+  player.resume = () => {};
+  const state = player.state.bind(player);
+  player.state = () => ({ ...state(), failed: player.failed });
+  const broken = item("a1", "broken", SAM);
+  const client = fakeClient({ room: roomWith(broken, { started: true }), memberId: SAM });
+  client.roomUnplayable = (roomId, itemId) => {
+    client.calls.commands.push({ name: "roomUnplayable", args: [roomId, itemId] });
+    return Promise.resolve(client.roomData);
+  };
+  const asked = [];
+  setUnplayableNotice((problem) => {
+    asked.push(problem.itemId);
+    holdUnplayable(problem.itemId, true);
+  });
+  t.after(followWithPlayer(player));
+  await enterRoom({ client, roomId: "room-1", rejoin: true });
+  assert.ok(await waitFor(() => player.plays.length === 1));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  player.paused = true;
+  player.failed = true;
+  player.emit("state-changed");
+  assert.ok(await waitFor(() => asked.length === 1), "somebody here is asked");
+  const reports = () => client.calls.commands.filter((entry) => entry.name === "roomUnplayable");
+  await new Promise((resolve) => setTimeout(resolve, 700));
+  assert.equal(reports().length, 0, "and the room is not told while they look");
+  assert.equal(asked.length, 1, "nor are they asked twice");
+
+  // They put the question away without an answer: now the room is told.
+  holdUnplayable("a1", false);
+  assert.ok(await waitFor(() => reports().length === 1), "letting go tells the room");
 });
 
 test("the host's change of the room's rules reaches every member as it happens", () => {

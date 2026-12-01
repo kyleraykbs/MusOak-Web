@@ -18,6 +18,8 @@ import {
   setStatusNotice,
   setUnplayableNotice,
   retryItem,
+  holdUnplayable,
+  isHost,
 } from "../rooms-state.js";
 import { findSourceDialog } from "./sources.js";
 
@@ -47,16 +49,33 @@ let asking = null;
 // it: somebody listening knows what the song is, and the answer attaches a real
 // rendition to it. That is the difference between a room that plays and one that
 // sits on "Finding a source…" until the song is over.
-setUnplayableNotice(({ itemId, track }) => {
-  if (asking || !track?.id) return;
-  const query = [track.title, (track.artists || [])[0]].filter(Boolean).join(" ").trim();
-  const opened = findSourceDialog(track, {
+//
+// The song is whoever queued it's, and the room is its host's: those two are
+// asked, and while one of them has the question open the room waits for them.
+// Everybody else sees the room say it is waiting.
+setUnplayableNotice(({ itemId, item, track }) => {
+  if (asking) return;
+  const room = currentRoom();
+  if (!room) return;
+  const mayAnswer = String(item?.addedBy || "") === String(room.me || "") || isHost(room);
+  if (!mayAnswer) return;
+  const song = track?.id ? track : { id: String(item?.trackId || ""), title: item?.title || "", artists: item?.artists || [] };
+  if (!song.id) return;
+  const query = [song.title, (song.artists || [])[0]].filter(Boolean).join(" ").trim();
+  holdUnplayable(itemId, true);
+  const opened = findSourceDialog(song, {
     query,
     // The source is attached now, so the song is worth a resolve the back-off
-    // would otherwise refuse.
+    // would otherwise refuse - here, and on every other page in the room,
+    // which the server tells.
     onDone: () => retryItem(itemId),
+    // Put away without a source: this member cannot play it either, and the
+    // room is free to move on. (After a source was attached the retry has
+    // already cleared the failure, and there is nothing to report.)
+    onClose: () => holdUnplayable(itemId, false),
   });
   if (opened) asking = { itemId, close: opened.close };
+  else holdUnplayable(itemId, false);
 });
 
 // The question is about the song that is playing. When the room moves on to the

@@ -1400,9 +1400,23 @@ async function followRoom(running) {
   // waits where they are. One more attempt is made every so often, for the
   // case where the others are hearing it and the failure was a bad minute.
   if (onTrack && running.loadedItemId === itemId && media.failed) {
+    // Somebody on this page is finding the song a source: the room waits for
+    // them - it only moves on once everybody has said they cannot play it - so
+    // the question is not taken away while it is being answered.
+    if (askingAbout === itemId) {
+      setStatus(running, "Finding this song a source…");
+      return;
+    }
     if (running.failedItemId !== itemId) {
       running.failedItemId = itemId;
       running.failedAt = now;
+      // Whoever may answer it is asked first; the room is told when they have
+      // not taken it up (see holdUnplayable).
+      sayUnplayable({ itemId, item, track: player.current?.() || null });
+      if (askingAbout === itemId) {
+        setStatus(running, "Finding this song a source…");
+        return;
+      }
       reportUnplayable(itemId);
     }
     setStatus(running, "This song could not be fetched here. Waiting for the room to move on.");
@@ -1667,7 +1681,31 @@ function sayStatus(message) {
 }
 
 function sayUnplayable(problem) {
-  unplayableNotice?.(problem);
+  try {
+    unplayableNotice?.(problem);
+  } catch (error) {
+    console.error("room unplayable notice failed", error);
+  }
+}
+
+/** The room item somebody on this page is finding a source for, if any. */
+let askingAbout = "";
+
+/**
+ * Hold the room on a song while this page finds it a source, and let it go
+ * again. Letting go without a source tells the room this member cannot play it,
+ * which is what moves the room on.
+ */
+export function holdUnplayable(itemId, holding) {
+  const id = str(itemId);
+  if (holding) {
+    askingAbout = id;
+    return;
+  }
+  if (askingAbout !== id) return;
+  askingAbout = "";
+  const running = plugin;
+  if (running && str(running.itemId) === id && running.failedItemId === id) reportUnplayable(id);
 }
 
 /** Say each step of a song once; a stream of ticks is not a stream of toasts. */
