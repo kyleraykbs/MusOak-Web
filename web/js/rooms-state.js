@@ -507,8 +507,19 @@ export function meIn(state) {
 /** Whether this page should keep quiet: its person is in the room with the
  *  speaker, and it is not the speaker. The host's device is the one playing. */
 export function quietHere(state) {
+  return Boolean(quietReason(state));
+}
+
+/** Why this page is kept quiet, or "": "speaker" beside the room's speaker,
+ *  "ask" in a hybrid room until its person has said where they are - a phone
+ *  that might be in the room with the speaker does not play over it while the
+ *  question is up. */
+export function quietReason(state) {
   const mine = meIn(state);
-  return Boolean(mine) && mine.place === PLACE_HERE && str(state.host) !== mine.id;
+  if (!mine || str(state.host) === mine.id) return "";
+  if (mine.place === PLACE_HERE) return "speaker";
+  if (needsPlace(state)) return "ask";
+  return "";
 }
 
 /** Whether this person has yet to say where they are listening from: a hybrid
@@ -761,8 +772,18 @@ function followSelf(connection) {
 function syncQuiet(connection) {
   const player = plugin && plugin.player;
   if (!player || typeof player.setMuted !== "function") return;
-  const quiet = quietHere(connection.state);
-  if (quiet === connection.quiet) return;
+  const reason = quietReason(connection.state);
+  const quiet = Boolean(reason);
+  const before = connection.quietReason || "";
+  connection.quietReason = reason;
+  if (quiet === connection.quiet) {
+    // Still quiet, for another reason: the question answered "with the
+    // speaker" keeps the mute the question put on, and says why now.
+    if (quiet && reason !== before && reason === "speaker" && connection.mutedByRoom && typeof document !== "undefined") {
+      toast("Muted here: you're in the room with the speaker.");
+    }
+    return;
+  }
   connection.quiet = quiet;
   if (quiet) {
     if (!player.muted?.()) {
@@ -770,7 +791,11 @@ function syncQuiet(connection) {
       player.setMuted(true, { remember: false });
       // Said once, as it happens: a phone that went quiet by itself is a phone
       // somebody thinks is broken.
-      if (typeof document !== "undefined") toast("Muted here: you're in the room with the speaker.");
+      if (typeof document !== "undefined") {
+        toast(reason === "ask"
+          ? "Muted until you say where you're listening."
+          : "Muted here: you're in the room with the speaker.");
+      }
     }
     return;
   }

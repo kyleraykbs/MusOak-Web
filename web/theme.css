@@ -553,7 +553,7 @@ img.art[data-loading="true"] {
 .page > .list { margin-block: 0; }
 .section-title { color: var(--fg0); font-weight: 600; }
 .panel-heading { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
-.panel-heading > .grow { min-width: 0; }
+.panel-heading > .grow { flex: 1; min-width: 0; }
 .panel-heading .subtitle { color: var(--fg4); font-size: 0.86rem; }
 
 /* Panels use the same heading rhythm everywhere: title, supporting line, then
@@ -2156,3 +2156,17 @@ span.unverified-mark { display: inline-flex; align-items: center; padding-inline
 .row-subline { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .row-subline > :first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row-subline > .mini-rating { display: none; flex: none; align-items: center; color: var(--fg4); }
+
+/* "Where are you listening?": the two answers side by side, each under its
+   own name, a line between them; stacked on a narrow phone. */
+.place-choices { display: grid; grid-template-columns: 1fr auto 1fr; gap: 14px; margin: 12px 0 8px; }
+.place-choice { min-width: 0; }
+.place-choice-label { font-weight: 600; color: var(--fg1); margin-bottom: 4px; }
+.place-choice .subtitle { margin: 2px 0; white-space: normal; }
+.place-divider { width: 1px; background: var(--bg3); align-self: stretch; }
+.place-note { margin-top: 6px; }
+.dialog.place-dialog .actions { justify-content: center; }
+@media (max-width: 520px) {
+  .place-choices { grid-template-columns: 1fr; }
+  .place-divider { width: auto; height: 1px; }
+}

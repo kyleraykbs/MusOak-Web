@@ -1613,11 +1613,12 @@ test("a device beside the speaker is muted by the room and given its sound back"
   };
   t.after(followWithPlayer(player));
   await enterRoom({ client, roomId: "room-1", rejoin: true });
-  assert.deepEqual(player.mutes, [], "nobody is muted before they have said where they are");
   assert.equal(needsPlace(currentRoom()), true);
+  assert.deepEqual(player.mutes, [{ muted: true, remember: false }], "a hybrid room keeps the page quiet until its person says where they are");
 
   await updateMe({ place: "here" });
-  assert.deepEqual(player.mutes, [{ muted: true, remember: false }], "with the speaker: muted, and not as this person's own choice");
+  assert.equal(player.isMuted, true, "with the speaker: still muted, and not as this person's own choice");
+  assert.equal(player.mutes.length, 1, "the mute the question put on is the one kept");
   // Unmuting by hand is not undone by the room a moment later.
   player.setMuted(false);
   client.calls.sockets[0].onEvent({ type: "queue_updated", roomId: "room-1", seq: 2, data: { memberId: KYLE, memberQueue: [], master: [] } });

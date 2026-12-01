@@ -545,7 +545,8 @@ def test_a_room_with_one_speaker_keeps_everyone_elses_device_quiet(host, guest, 
     join_room(guest, name, place=None)
     guest.wait(lambda: guest.has("#place-here") or None, "the hybrid room never asked where the member is")
     guest.screenshot("where-are-you")
-    assert not _muted(guest), "the member was muted before saying where they are"
+    # Until they say, the page stays quiet: they may be beside the speaker.
+    guest.wait(lambda: _muted(guest) or None, "the member was not kept quiet while the room asked where they are")
     guest.click("#place-here")
     wait_for(lambda: member("guest").get("place") == "here" and member("guest").get("keep") == "leave",
              f"the answer never reached the room: {member('guest')}")

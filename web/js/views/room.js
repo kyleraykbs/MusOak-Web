@@ -750,17 +750,23 @@ function askPlaceIfNeeded(room) {
   if (askingPlaceFor === room.roomId) return;
   askingPlaceFor = room.roomId;
   let answer = "";
-  dialog({
+  const choice = (label, ...lines) => h("div", { class: "place-choice" },
+    h("div", { class: "place-choice-label", text: label }),
+    ...lines.map((line) => h("p", { class: "subtitle", text: line })));
+  const opened = dialog({
     title: "Where are you listening?",
     body: h(
       "div",
       { class: "room-place-question" },
-      h("p", { class: "dialog-intro", text: `“${room.name || "This room"}” has people in the room with its speaker and people elsewhere.` }),
-      h("p", { class: "dialog-intro", text: "With the speaker, this device is muted and the songs you queue stay in line even if your phone locks. Somewhere else, the room plays here, and your songs are dropped if you are offline for 3 minutes." }),
-      h("p", { class: "subtitle", text: "You can change either in the room at any time." })
+      h("p", { class: "dialog-intro", text: `\u201c${room.name || "This room"}\u201d has listeners beside its speaker and elsewhere.` }),
+      h("div", { class: "place-choices" },
+        choice("With the speaker", "This device stays muted.", "Your songs stay queued if your phone locks."),
+        h("div", { class: "place-divider", "aria-hidden": "true" }),
+        choice("Somewhere else", "The room plays here.", "Your songs drop after 3 minutes offline.")),
+      h("p", { class: "subtitle place-note", text: "You can change this in the room any time." })
     ),
     actions: [
-      { id: "place-here", label: "In the room with the speaker", onClick: () => { answer = "here"; } },
+      { id: "place-here", label: "With the speaker", onClick: () => { answer = "here"; } },
       { id: "place-remote", label: "Somewhere else", class: "suggested", onClick: () => { answer = "remote"; } },
     ],
     // Closing it without choosing is choosing to hear the room here, which is
@@ -770,6 +776,7 @@ function askPlaceIfNeeded(room) {
       updateMe({ place: answer || "remote" }).catch(report);
     },
   });
+  opened?.node?.classList.add("place-dialog");
 }
 
 if (typeof document !== "undefined") subscribe(askPlaceIfNeeded);
