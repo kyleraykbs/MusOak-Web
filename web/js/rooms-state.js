@@ -757,6 +757,9 @@ function syncQuiet(connection) {
     if (!player.muted?.()) {
       connection.mutedByRoom = true;
       player.setMuted(true, { remember: false });
+      // Said once, as it happens: a phone that went quiet by itself is a phone
+      // somebody thinks is broken.
+      if (typeof document !== "undefined") toast("Muted here: you're in the room with the speaker.");
     }
     return;
   }

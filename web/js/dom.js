@@ -650,8 +650,10 @@ const ICONS = {
   send: "M3 4l18 8-18 8 3-8-3-8Zm5.2 7L5.6 6.9 16.5 12 5.6 17.1 8.2 13H12v-2H8.2Z",
   heart: "M12 20s-8-4.6-8-9.5A4.5 4.5 0 0 1 12 7a4.5 4.5 0 0 1 8 3.5C20 15.4 12 20 12 20Z",
   room: "M4 4h16v12H4V4Zm2 2v8h12V6H6Zm3 11h6v2H9v-2Z",
-  speaker: "M5 9h3l4-3v12l-4-3H5V9Zm10.5-.9a5 5 0 0 1 0 7.8l-1.3-1.5a3 3 0 0 0 0-4.8l1.3-1.5Z",
-  mute: "M5 9h3l4-3v12l-4-3H5V9Zm10 1.6 1.4-1.4 5 5-1.4 1.4-5-5Zm6.4-1.4-5 5 1.4 1.4 5-5-1.4-1.4Z",
+  // A speaker with two waves, and the same speaker with an X where the waves
+  // were: the old pair were a small speaker and a smudge at button size.
+  speaker: "M3 9v6h4l5 5V4L7 9H3Zm13.5 3A4.5 4.5 0 0 0 14 7.97v8.05A4.5 4.5 0 0 0 16.5 12ZM14 3.23v2.06a7 7 0 0 1 0 13.42v2.06a9 9 0 0 0 0-17.54Z",
+  mute: "M3 9v6h4l5 5V4L7 9H3Zm13.59 3L14 9.41 15.41 8 18 10.59 20.59 8 22 9.41 19.41 12 22 14.59 20.59 16 18 13.41 15.41 16 14 14.59 16.59 12Z",
 };
 
 /** Names a view may use, in the order they fit the app. */

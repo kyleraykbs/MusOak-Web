@@ -1976,7 +1976,7 @@ body:has(.drawer:not([hidden])) .player-bar > .btn[title="Open the room"] { disp
   .source-row .btn.small { flex: none; }
   .find-source-results { max-height: 42vh; }
   .find-source-row { min-width: 0; }
-  .queue-drawer-controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+
   .upload-association-fields { min-width: 0; }
   .upload-association-body .upload-search-panel { min-width: 0; }
   .toasts { bottom: calc(var(--player-height) + 12px); }
@@ -2107,3 +2107,31 @@ span.unverified-mark { display: inline-flex; align-items: center; padding-inline
 .assignment-row { flex-wrap: wrap; }
 .assignment-source { white-space: normal; }
 .assignment-actions { display: flex; gap: 6px; flex: none; }
+
+/* Muted: the volume bar's fill and the button turn orange, so a quiet phone
+   says why at a glance. The level itself stays where it was. */
+.player input[type="range"].volume.muted::-moz-range-progress { background: var(--orange); }
+.player input[type="range"].volume.muted::-webkit-slider-runnable-track {
+  background: linear-gradient(to right, var(--orange) 0 var(--fill), var(--bg3) var(--fill) 100%);
+}
+.player .btn.muted { color: var(--orange); }
+
+/* A phone has no corner to spare beside the cover: the playlist's own buttons
+   take a row above it instead of floating over it. */
+@media (max-width: 700px), (max-aspect-ratio: 2/3) {
+  .playlist-header { display: flex; flex-direction: column; gap: 12px; }
+  .playlist-header-management {
+    position: static;
+    order: -1;
+    justify-content: flex-start;
+  }
+  .playlist-header-management .btn { padding: 6px 12px; }
+}
+
+/* The drawer's own controls: the list switch on the left, Clear queue across
+   from it, with room above them. */
+.queue-drawer-controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 12px 8px; }
+.queue-drawer-controls > .grow { flex: 1; }
+/* What this device holds, under the heading of the list it is about. */
+.queue-panel > .offline-line { padding: 2px 12px 6px; }
+.queue-panel > .subtitle { padding-left: 12px; }

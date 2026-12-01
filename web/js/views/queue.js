@@ -428,8 +428,11 @@ function draw({ sheet, compact }, projection, room) {
         h(
           "div",
           { class: "queue-drawer-controls" },
+          // The switch between the two lists. It had no words on it: an
+          // empty button that pushed Clear queue off to one side.
           h("button", {
             class: `tab queue-tab${drawerWholeRoom ? " active" : ""}`.trim(),
+            text: "Whole Room",
             title: "Show the room's play order — the fair mix everyone plays (read only)",
             "aria-pressed": drawerWholeRoom ? "true" : "false",
             onclick: () => {
@@ -437,16 +440,19 @@ function draw({ sheet, compact }, projection, room) {
               paint();
             },
           }),
+          h("span", { class: "grow" }),
           clear
         ),
-        offlineLine(),
         panel(
           true,
           sheet,
           drawerWholeRoom ? whole : projection,
           drawerWholeRoom ? "Whole Room" : "My songs",
           drawerWholeRoom ? "room" : "mine",
-          false
+          false,
+          // What this device holds is about your own songs: said under their
+          // heading, not above the switch.
+          drawerWholeRoom ? null : offlineLine()
         )
       );
       return;
@@ -460,11 +466,10 @@ function draw({ sheet, compact }, projection, room) {
         tab(compact, "room", "Whole Room", "The room's play order — the fair mix everyone plays (read only)", () => toggle("room", sheet)),
         clear
       ),
-      offlineLine(),
       h(
         "div",
         { class: "queue-panels" },
-        panel(compact, sheet, projection, "My songs", "mine", !shown.mine),
+        panel(compact, sheet, projection, "My songs", "mine", !shown.mine, offlineLine()),
         panel(compact, sheet, whole, "Whole Room", "room", !shown.room)
       )
     );
@@ -541,7 +546,7 @@ function offlineLine() {
 
 /** A panel: its heading, then its rows. Visibility is passed in rather than read
  *  from the tabs' state, because the drawer shows one panel and has no tabs. */
-function panel(compact, sheet, projection, heading, key, hidden) {
+function panel(compact, sheet, projection, heading, key, hidden, note = null) {
   return h(
     "div",
     { class: "queue-panel", "data-panel": key, hidden },
@@ -549,6 +554,7 @@ function panel(compact, sheet, projection, heading, key, hidden) {
       class: compact ? "subtitle" : "title queue-panel-title",
       text: `${heading} · ${projection.count}`,
     }),
+    note,
     projection.rows.length
       ? h("div", { class: "list" }, projection.rows.map((row) => queueRow(projection, row)))
       : h(

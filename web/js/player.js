@@ -1598,6 +1598,10 @@ class Player {
     // the colour is the theme's, this is only where it stops.
     bar.volume.style.setProperty("--fill", rangeFillPercent(bar.volume, this._volume));
     setIcon(bar.mute, this._muted ? "mute" : "speaker");
+    // Muted, the volume bar says so in orange: the level is still where it
+    // was, and is what unmuting goes back to.
+    bar.volume.classList.toggle("muted", this._muted);
+    bar.mute.classList.toggle("muted", this._muted);
     setLabel(bar.mute, this._muted ? "Unmute" : "Mute");
     bar.mute.setAttribute("aria-pressed", this._muted ? "true" : "false");
 
