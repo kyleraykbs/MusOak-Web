@@ -29,6 +29,7 @@ export const CONTROLS_EVERYONE = "everyone";
 export const EVENTS = {
   memberJoined: "member_joined",
   memberLeft: "member_left",
+  memberUpdated: "member_updated",
   hostChanged: "host_changed",
   queueUpdated: "queue_updated",
   playback: "playback",
@@ -114,6 +115,9 @@ export function normalizeMember(raw) {
     // How many places this member is listening from right now. Only a snapshot
     // says; an event about a member leaves it at zero, which reads as unknown.
     devices: num(source.devices),
+    // Their connection dropped while they had songs queued: still in the room,
+    // songs and all, but not here.
+    away: Boolean(source.away),
   };
 }
 
@@ -342,6 +346,14 @@ export function applyEvent(state, event) {
       };
     }
 
+    case EVENTS.memberUpdated: {
+      // Somebody went away with songs queued, or came back. Their queue is
+      // untouched either way, which is the point of it.
+      const member = data.member ? normalizeMember(data.member) : null;
+      if (!member || !member.id) return state;
+      return { ...state, ...stamp, members: upsertMember(state.members, member) };
+    }
+
     case EVENTS.hostChanged: {
       const host = str(data.host);
       if (!host || host === state.host) return state;
@@ -438,6 +450,13 @@ export function nameOf(state, memberId) {
   const member = state.members.find((entry) => entry.id === id);
   if (member && member.name) return member.name;
   return id ? id.slice(0, 8) : "someone";
+}
+
+/** Whether a member is away: their connection dropped, and the room is
+ *  keeping their queued songs for them. */
+export function isAway(state, memberId) {
+  const id = str(memberId);
+  return Boolean(id) && list(state && state.members).some((entry) => entry.id === id && entry.away);
 }
 
 /** Whether one member may pause, skip or seek here. */
@@ -978,6 +997,12 @@ export function autoVoteCurrent(room) {
 /** Change the room's rules - `controls`, `autoSkip` - which only its host may. */
 export function updateSettings(settings = {}) {
   return command(({ client, roomId }) => client.roomSettings(roomId, settings));
+}
+
+/** Take an away member, and the songs they queued, out of the room. The
+ *  host's to do, and only to somebody who is away. */
+export function dropMember(memberId) {
+  return command(({ client, roomId }) => client.roomDrop(roomId, str(memberId)));
 }
 
 /** Tell the room this member could not fetch its song. Not a command anyone

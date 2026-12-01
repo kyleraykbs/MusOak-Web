@@ -32,6 +32,8 @@ import {
   autoVoteCurrent,
   updateSettings,
   isHost,
+  isAway,
+  dropMember,
   moveItem,
   followWithPlayer,
 } from "../rooms-state.js";
@@ -157,6 +159,14 @@ function paint() {
 
 /** Who may pause, skip and seek. The host's to choose, so the host gets the
  *  choice and everyone else gets the answer in words. */
+/** How many people the room is playing to, and how many it is keeping a place
+ *  for: somebody away is in the room without being here. */
+export function headcount(room) {
+  const away = (room.members || []).filter((member) => member.away).length;
+  const here = Math.max(0, Number(room.memberCount || 0) - away);
+  return away ? `${here} listening · ${away} away` : `${here} listening`;
+}
+
 function controlsPicker(room) {
   const select = h(
     "select",
@@ -198,9 +208,9 @@ function header(room) {
     h("div", { class: "room-title", text: room.name || "Room" }),
     mine
       ? h("div", { class: "room-header-policy" },
-          h("div", { class: "subtitle", text: `${room.memberCount} listening` }),
+          h("div", { class: "subtitle", text: headcount(room) }),
           controlsPicker(room))
-      : h("div", { class: "subtitle", text: `${room.memberCount} listening · ${policy}` })
+      : h("div", { class: "subtitle", text: `${headcount(room)} · ${policy}` })
   );
 }
 
@@ -430,6 +440,10 @@ function queueRow(room, item, index, mine, draggable = false, playingNow = false
   // Only the room's own order is coloured by who queued each song: every row of
   // your own list is yours, and reads normally.
   const own = String(item.addedBy || "") === String(room.me || "");
+  // A song queued by somebody who has dropped out is kept and still gets its
+  // turn; it is greyed so the room can see whose it is waiting on. The song
+  // that is on is the room's now, whoever queued it.
+  const away = !playingNow && isAway(room, item.addedBy);
   const row = h(
     "div",
     {
@@ -437,7 +451,7 @@ function queueRow(room, item, index, mine, draggable = false, playingNow = false
       // drop target a drag looks for (`.closest('.row')`), and `data-key` is
       // what the drop is matched by. Without either, the room's rows drew as
       // bare boxes that could not be dragged at all.
-      class: playingNow ? "row now" : "row",
+      class: playingNow ? "row now" : away ? "row away" : "row",
       "data-key": String(item.id || ""),
     },
     h("span", { class: "time", "aria-label": playingNow ? "Playing now" : `Queue position ${index + 1}` }, playingNow ? icon("play", 12) : String(index + 1)),
@@ -477,6 +491,7 @@ function members(room) {
   const list = h("div", { class: "list" });
   for (const member of room.members) {
     const marks = [];
+    if (member.away) marks.push("away");
     if (member.id === room.host) marks.push("host");
     if (member.id === room.me) marks.push("you");
     const score = current ? Number(current.votes[member.id] || 0) : 0;
@@ -492,7 +507,7 @@ function members(room) {
     list.appendChild(
       h(
         "div",
-        { class: "row" },
+        { class: member.away ? "row away" : "row", "data-member": member.id },
         // A rounded square, like every other tile in the app - `.art.round` is
         // what makes a circle, and a member's picture is not an exception.
         avatarFor(currentClient(), member, "art member"),
@@ -501,7 +516,18 @@ function members(room) {
           { class: "grow" },
           h("div", { class: "title", text: nameOf(room, member.id) }),
           h("div", { class: "subtitle", text: `${marks.length ? marks.join(", ") : "listening"}${queued}` })
-        )
+        ),
+        // Somebody away keeps their songs in the order until they come back or
+        // their songs run out. When they are not coming back, the host says so.
+        member.away && isHost(room)
+          ? h("button", {
+              class: "btn small",
+              "data-action": "drop-member",
+              text: "Drop",
+              title: "Take them and the songs they queued out of the room",
+              onclick: () => askToDrop(room, member, upcoming.length),
+            })
+          : null
       )
     );
   }
@@ -593,6 +619,34 @@ function report(error) {
     return;
   }
   banner(error && error.message ? error.message : String(error), "error");
+}
+
+/** The host dropping somebody who is away: their queued songs go with them, so
+ *  it is asked first. */
+function askToDrop(room, member, queued) {
+  const name = nameOf(room, member.id);
+  const songs = queued === 1 ? "the 1 song they queued goes" : `the ${queued} songs they queued go`;
+  dialog({
+    title: `Drop ${name} from the room?`,
+    body: h("p", {
+      class: "dialog-intro",
+      text: queued
+        ? `${name} is away. If you drop them, ${songs} with them. The song that is playing carries on, and they can join again whenever they are back.`
+        : `${name} is away. The song that is playing carries on, and they can join again whenever they are back.`,
+    }),
+    actions: [
+      { label: "Cancel" },
+      {
+        id: "drop-member",
+        label: `Drop ${name}`,
+        class: "destructive",
+        onClick: () => act(async () => {
+          await dropMember(member.id);
+          toast(`dropped ${name} from the room`);
+        }),
+      },
+    ],
+  });
 }
 
 /**

@@ -852,6 +852,12 @@ export class Client {
     return this.post(`/api/v1/rooms/${roomId}/settings`, settings).then(this.roomSnapshot);
   }
 
+  /** Take an away member out of the room, with what they had queued. Only the
+   *  host may, and only somebody whose connection has dropped. */
+  roomDrop(roomId, memberId) {
+    return this.del(`/api/v1/rooms/${roomId}/members/${encodeURIComponent(memberId)}`).then(this.roomSnapshot);
+  }
+
   /** Say this member could not fetch the song that is on; the room moves on
    *  once that is true of everybody in it. */
   roomUnplayable(roomId, itemId) {

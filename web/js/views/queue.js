@@ -22,6 +22,7 @@ import {
   clear as clearRoom,
   currentRoom,
   enqueue,
+  isAway,
   myQueue,
   nameOf,
   remove as removeRoomItem,
@@ -67,9 +68,9 @@ export function artistLine(item) {
  * they cannot drift apart.
  */
 export function roomRowSubtitle(item, room, playingNow = false) {
-  const by = playingNow
-    ? `playing now · queued by ${nameOf(room, item.addedBy)}`
-    : `queued by ${nameOf(room, item.addedBy)}`;
+  // Somebody away is still owed their turn; the row says why it is grey.
+  const who = `${nameOf(room, item.addedBy)}${isAway(room, item.addedBy) ? " (away)" : ""}`;
+  const by = playingNow ? `playing now · queued by ${who}` : `queued by ${who}`;
   const artists = artistLine(item);
   return artists ? `${artists} · ${by}` : by;
 }
@@ -158,6 +159,8 @@ export function queueProjection({ room = null, showMaster = false, playerQueue =
         track: roomQueueTrack(item),
         // The row says who put it there, which the list shows as a colour.
         mine: String(item.addedBy || "") === String(room.me || ""),
+        // Queued by somebody whose connection has dropped: kept, and greyed.
+        away: isAway(room, item.addedBy),
       })),
     };
   }
@@ -736,7 +739,7 @@ function queueRow(projection, row) {
   const element = h(
     "div",
     {
-      class: jumpable ? "row clickable" : "row",
+      class: `${jumpable ? "row clickable" : "row"}${row.away ? " away" : ""}`,
       "data-key": row.key,
       // Which row is the song being played, in the page as well as in the
       // player: the drawer centres this one when it opens, and a test can say

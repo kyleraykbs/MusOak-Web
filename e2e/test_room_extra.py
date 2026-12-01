@@ -360,3 +360,84 @@ def test_the_host_sets_the_rooms_rules_from_inside_it(host, guest, backend, medi
     guest.screenshot("room-rules")
     for page in (host, guest):
         page.assert_no_errors("changing the room's rules")
+
+
+def test_a_member_who_drops_out_keeps_their_songs_until_the_host_drops_them(host, guest, backend, media_factory):
+    """A phone lets go of its connection behind the lock screen; its songs stay.
+
+    The room used to take a member out, and what they had queued with them,
+    ten seconds after their connection closed. Now somebody with songs queued
+    is kept as away: their songs keep their place, greyed, they are simply back
+    when the page reconnects, and the host can drop them when they are not
+    coming back - which never cuts the song that is on.
+    """
+    scene = open_scene(host, guest, backend, media_factory, host_tracks=1, guest_tracks=3, seconds=150)
+    token = scene.host_member.token
+    queue_favourites(guest, scene.name)
+    wait_playing(host, backend, scene.room_id, token, "the room never started")
+    host.click_tab("Rooms")
+    wait_room_view(host, scene.name)
+
+    def room():
+        return api_room(backend, scene.room_id, token) or {}
+
+    def other():
+        """The member who is not the host, as the server has them."""
+        now = room()
+        return next((entry for entry in now.get("members") or [] if entry.get("id") != now.get("host")), None)
+
+    guest_id = other()["id"]
+    on = current_item(room()).get("id")
+    assert on, "the room has no song on"
+    assert len(room().get("queues", {}).get(guest_id) or []) == 3
+
+    def drop_out():
+        # The page goes without saying goodbye, which is all a dropped
+        # connection is to the server.
+        guest.js("setTimeout(() => { location.href = 'about:blank'; }, 0); return true;")
+        wait_for(lambda: (other() or {}).get("away"), "the member who dropped out was never marked away", timeout=30)
+
+    drop_out()
+    now = room()
+    assert len(now["queues"].get(guest_id) or []) == 3, f"their songs went with their connection: {now['queues']}"
+    assert current_item(now).get("id") == on, "the song that was on was cut when its owner dropped out"
+
+    # The host's page says who is away, greys what they queued, and offers Drop.
+    away_member = ".room-members .row.away"
+    away_songs = ".room-queue .queue-panel[data-panel='room'] .row.away"
+    host.wait(lambda: host.count(away_member) == 1 or None, "the host's page never showed the member as away")
+    assert "away" in host.text(f"{away_member} .subtitle")
+    host.wait(lambda: host.count(away_songs) == 2 or None,
+              f"the away member's two waiting songs are not greyed: {host.count(away_songs)}")
+    assert host.count(".room-queue .queue-panel[data-panel='room'] .row.now.away") == 0, "the song on is greyed"
+    assert host.count(f"{away_member} button[data-action='drop-member']") == 1
+    host.screenshot("away-member")
+
+    # Back again: nothing was lost, and nothing is grey.
+    guest.goto("/")
+    guest.wait(lambda: guest.has(".dialog-backdrop") or None, "the rejoin question never appeared", timeout=25)
+    guest.click_xpath("//*[contains(@class,'dialog')]//button[normalize-space(.)='Join']", "the rejoin question's Join")
+    in_room_mode(guest, scene.room_id, timeout=25)
+    wait_for(lambda: other() and not other().get("away"), "the member who came back is still marked away")
+    assert len(room()["queues"].get(guest_id) or []) == 3, "coming back lost the queue"
+    host.wait(lambda: host.count(away_member) == 0 and host.count(away_songs) == 0 or None,
+              "the host's page still shows the member as away")
+    # Somebody who is here has no Drop button.
+    assert host.count("button[data-action='drop-member']") == 0
+
+    # Gone again, and this time the host says they are not coming back.
+    drop_out()
+    host.wait(lambda: host.count(f"{away_member} button[data-action='drop-member']") == 1 or None,
+              "the host was never offered Drop")
+    host.click(f"{away_member} button[data-action='drop-member']")
+    host.wait_xpath("//*[contains(@class,'dialog')]//*[contains(., '2 songs they queued')]",
+                    "dropping somebody never said what goes with them")
+    host.screenshot("drop-dialog")
+    host.click_xpath("//*[contains(@class,'dialog')]//button[starts-with(normalize-space(.), 'Drop ')]", "Drop")
+    wait_for(lambda: room() and other() is None, "the dropped member is still in the room")
+    now = room()
+    assert not now.get("masterQueue"), f"the dropped member's songs are still to come: {now.get('masterQueue')}"
+    assert current_item(now).get("id") == on, "dropping its owner cut the song that was on"
+    host.wait(lambda: host.count(".room-members .row") == 1 or None, "the host's page still lists the dropped member")
+    host.wait(lambda: _sounding_title(host) or None, "the host stopped hearing the song that was on", timeout=20)
+    host.assert_no_errors("a member dropping out and being dropped")

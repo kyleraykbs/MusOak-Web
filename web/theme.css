@@ -1647,6 +1647,12 @@ body:has(.drawer:not([hidden])) .player-bar > .btn[title="Open the room"] { disp
    classes, because `.row .title` sets the colour too. */
 .row .title.queued-mine { color: var(--green); }
 .row .title.queued-other { color: var(--orange); }
+/* Somebody whose connection dropped: they and the songs they queued are kept,
+   and greyed. The title loses its who-queued-it colour with the rest, and a
+   button on the row - the host's Drop - stays as plain as any other. */
+.row.away > :not(button) { opacity: 0.45; }
+.row.away .title.queued-mine,
+.row.away .title.queued-other { color: var(--fg3, inherit); }
 /* A name that is also a way in: the artist line under a title opens their page,
    and it has to keep looking like the line it replaced. */
 .subtitle > .link {

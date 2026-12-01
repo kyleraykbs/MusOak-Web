@@ -241,3 +241,24 @@ test("a room row says the artist before who queued it", () => {
   const projection = queueProjection({ room, showMaster: true });
   assert.equal(projection.rows[0].subtitle, "Aphex Twin · queued by Kyle");
 });
+
+test("a song queued by somebody who is away is marked, on the row and in its words", () => {
+  const away = createRoomState({
+    roomId: "r1",
+    me: "member-1",
+    members: [
+      { id: "member-1", name: "Kyle" },
+      { id: "member-2", name: "Mum", away: true },
+    ],
+    queues: {},
+    masterQueue: [
+      { id: "q1", trackId: "t1", title: "Mine", addedBy: "member-1" },
+      { id: "q2", trackId: "t2", title: "Hers", addedBy: "member-2" },
+    ],
+    current: null,
+  });
+  const rows = queueProjection({ room: away, showMaster: true }).rows;
+  assert.deepEqual(rows.map((row) => row.away), [false, true]);
+  assert.equal(rows[1].subtitle, "queued by Mum (away)");
+  assert.equal(rows[0].subtitle, "queued by Kyle");
+});

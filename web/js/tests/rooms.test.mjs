@@ -16,6 +16,8 @@ import {
   nameOf,
   mayDrive,
   isHost,
+  isAway,
+  dropMember,
   myQueue,
   offsetFrom,
   driftDecision,
@@ -1439,6 +1441,67 @@ test("the host's change of the room's rules reaches every member as it happens",
   // A snapshot carries the setting too.
   assert.equal(normalizeSnapshot({ id: "r", autoSkip: true }).autoSkip, true);
   assert.equal(normalizeSnapshot({ id: "r" }).autoSkip, false);
+});
+
+// A phone that drops its connection behind the lock screen has not left: the
+// server keeps the member and what they queued, and says they are away.
+test("somebody who drops out with songs queued is away, and their songs stay", () => {
+  const before = twoMemberRoom();
+  assert.equal(isAway(before, SAM), false);
+  const away = applyEvent(before, {
+    type: "member_updated", roomId: before.roomId, seq: 9,
+    data: { member: { id: SAM, name: "sam", joinedAtMs: 2, away: true }, memberCount: 2 },
+  });
+  assert.equal(isAway(away, SAM), true);
+  assert.equal(isAway(away, KYLE), false);
+  assert.equal(away.members.length, 2, "they are still a member");
+  assert.deepEqual(myQueue(away, SAM).map((entry) => entry.id), ["b1"], "their queue is untouched");
+  assert.deepEqual(away.masterQueue.map((entry) => entry.id), ["a1", "b1", "a2"], "and so is the room's order");
+  assert.equal(nameOf(away, SAM), "sam");
+
+  // Back again: the server says so the same way, and a re-join says it too.
+  const back = applyEvent(away, {
+    type: "member_updated", roomId: before.roomId, seq: 10,
+    data: { member: { id: SAM, name: "sam", joinedAtMs: 2 }, memberCount: 2 },
+  });
+  assert.equal(isAway(back, SAM), false);
+  const rejoined = applyEvent(away, {
+    type: "member_joined", roomId: before.roomId, seq: 10,
+    data: { member: { id: SAM, name: "sam", joinedAtMs: 5 }, memberCount: 2 },
+  });
+  assert.equal(isAway(rejoined, SAM), false);
+  assert.deepEqual(myQueue(rejoined, SAM).map((entry) => entry.id), ["b1"], "a re-join keeps the queue too");
+
+  // A snapshot carries it.
+  const snapshot = normalizeSnapshot({ id: "r", members: [{ id: SAM, name: "sam", away: true }, { id: KYLE, name: "kyle" }] });
+  assert.equal(isAway(snapshot, SAM), true);
+  assert.equal(isAway(snapshot, KYLE), false);
+});
+
+test("the host drops somebody who is away, and the room is what the server answers", async (t) => {
+  t.after(closeRoom);
+  const first = item("a1", "first", SAM);
+  const room = {
+    ...roomWith(first, { started: true }),
+    members: [{ id: KYLE, name: "kyle" }, { id: SAM, name: "sam", away: true }],
+    queues: { [KYLE]: [], [SAM]: [first, item("b2", "later", SAM)] },
+    masterQueue: [item("b2", "later", SAM)],
+  };
+  const client = fakeClient({ room, memberId: KYLE });
+  const dropped = [];
+  client.roomDrop = (roomId, memberId) => {
+    dropped.push({ roomId, memberId });
+    return Promise.resolve({ ...room, members: [{ id: KYLE, name: "kyle" }], queues: { [KYLE]: [] }, masterQueue: [] });
+  };
+  await enterRoom({ client, roomId: "room-1", rejoin: true });
+  assert.equal(isAway(currentRoom(), SAM), true);
+
+  await dropMember(SAM);
+  assert.deepEqual(dropped, [{ roomId: "room-1", memberId: SAM }]);
+  const after = currentRoom();
+  assert.deepEqual(after.members.map((member) => member.id), [KYLE]);
+  assert.deepEqual(after.masterQueue, [], "their queued song went with them");
+  assert.equal(after.current?.item.id, "a1", "the song that is on is still on");
 });
 
 // Somebody listening in two places can leave one of them. Leaving "here" is

@@ -1,5 +1,17 @@
 # Decisions
 
+## 2026-12-01 Somebody away is shown, greyed, and the host can drop them
+- Decision: a member the server marks `away` (connection dropped with songs
+  queued) is listed in Listening as "away", their waiting songs are greyed in
+  the room's order (room page and Queue page; the song on is not), and the
+  header counts them apart ("1 listening · 1 away"). The host has a Drop button
+  on an away member, behind a dialog that says how many queued songs go with
+  them. `member_updated` is folded into the member list and touches no queue.
+- Why: Kyle asked for dropped-out people's songs to be kept "but gray them out
+  and the host should have an option to drop the person with a button". Greyed
+  songs still play in their turn - the phone is usually still listening.
+- Reversible: yes.
+
 ## 2026-11-30 Leaving a room from one of several devices asks which
 - Decision: Leave asks the server how many places the member is listening from
   (`listeningPlaces`, the snapshot's `devices`). With more than one it offers

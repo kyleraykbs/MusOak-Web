@@ -502,3 +502,9 @@ test("a platform playlist lists its songs and imports only when asked", async ()
   assert.deepEqual(jobs, [{ provider: "ytmusic", id: "PL123", name: "A list" }], "the link import starts a job");
   assert.equal(byLink.queued, true, "and says so, rather than pretending it is done");
 });
+
+test("the room says how many are here and how many it is keeping a place for", async () => {
+  const { headcount } = await import("../views/room.js");
+  assert.equal(headcount({ memberCount: 2, members: [{ id: "a" }, { id: "b" }] }), "2 listening");
+  assert.equal(headcount({ memberCount: 3, members: [{ id: "a" }, { id: "b", away: true }, { id: "c", away: true }] }), "1 listening · 2 away");
+});
