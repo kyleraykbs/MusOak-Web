@@ -70,7 +70,6 @@ function paintStar(element) {
   const id = element.dataset.starTrack;
   const color = starColor(id);
   element.style.color = color || element.dataset.starOff || "";
-  if (element.classList.contains("mini-rating")) element.hidden = !color;
   if (element.tagName === "BUTTON") element.title = starLabel(id);
 }
 

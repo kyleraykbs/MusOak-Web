@@ -2142,7 +2142,7 @@ span.unverified-mark { display: inline-flex; align-items: center; padding-inline
 .queue-panel > .offline-line { padding: 2px 12px 6px; }
 .queue-panel > .subtitle { padding-left: 12px; }
 
-/* The green action: Shuffle into queue. */
+/* The green action: a playlist's Shuffle. */
 .btn.go {
   background: var(--green-dim);
   border-color: var(--green-dim);
@@ -2155,4 +2155,4 @@ span.unverified-mark { display: inline-flex; align-items: center; padding-inline
    when the row is short of room (the container rules above). */
 .row-subline { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .row-subline > :first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.row-subline > .mini-rating { display: none; flex: none; align-items: center; color: var(--yellow); }
+.row-subline > .mini-rating { display: none; flex: none; align-items: center; color: var(--fg4); }

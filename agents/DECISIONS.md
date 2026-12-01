@@ -31,8 +31,8 @@
 - Reversible: yes.
 
 ## 2026-12-01 A playlist is shuffled first, keeps the song on, and shuffles into the queue
-- Decision: a playlist's (and Favourites') buttons are Shuffle (the blue one)
-  and Play side by side, and "Shuffle into queue" (green) on the line below; the
+- Decision: a playlist's (and Favourites') buttons are Shuffle (green) and
+  Play side by side, and "Shuffle into queue" (blue) on the line below; the
   plain Queue and "Shuffle Queue" buttons are gone. Shuffle keeps the song on
   playing when it is one of the playlist's (`player.setUpcoming` replaces only
   what follows it) and otherwise plays the shuffled list from its top. Shuffle

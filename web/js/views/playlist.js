@@ -137,12 +137,12 @@ export function playButtons(tracks, { withShuffleQueue = true, playlistId = "", 
     return buttons;
   }
 
-  // Shuffle is the main way in; Play beside it, in order. Underneath, the
-  // list shuffled into whatever is already queued.
+  // Shuffle (green) is the main way in; Play beside it, in order. Underneath,
+  // the list shuffled into whatever is already queued (blue).
   buttons.push(
     h("div", { class: "play-buttons-main" },
       h("button", {
-        class: "btn suggested",
+        class: "btn go",
         text: "Shuffle", "data-action": "shuffle-all",
         disabled: empty,
         title: "Play these songs in a random order. If the song playing now is one of them, it keeps playing and the rest are shuffled after it. Replaces what was queued.",
@@ -159,7 +159,7 @@ export function playButtons(tracks, { withShuffleQueue = true, playlistId = "", 
   if (withShuffleQueue) {
     buttons.push(
       h("button", {
-        class: "btn go",
+        class: "btn suggested",
         text: "Shuffle into queue", "data-action": "shuffle-into-queue",
         disabled: empty,
         title: "Mix these songs in with everything already queued, all in a random order. The song playing now keeps playing, and songs already queued are not added twice.",
@@ -329,15 +329,16 @@ function fileName(value) {
   return `${cleaned || "song"}.opus`;
 }
 
-/** The small star a narrow row shows after the artist when the song is rated:
- *  a mark, not a control - the song menu's Rate is where a rating is changed. */
+/** The small star a narrow row shows after the artist in place of the star
+ *  button: a mark, not a control - the song menu's Rate is where a rating is
+ *  changed. */
 function miniRating(trackId, rating) {
-  // Always drawn, hidden while the song has nothing to say: a rating given
-  // later shows it without the row being drawn again (stars.js).
+  // The same colours as the big star it stands in for: grey when not rated,
+  // blue when rated, gold for a favourite (stars.js repaints it on a change).
   return markStar(h("span", {
     class: "mini-rating",
     "aria-label": rating == null ? "not rated" : `rated ${Number(rating).toFixed(1)} out of 5`,
-  }, icon("star", 11)), trackId);
+  }, icon("star", 11)), trackId, "var(--fg4)");
 }
 
 /** One track in a list: number, artwork, title, artist, rating, time and actions. */
