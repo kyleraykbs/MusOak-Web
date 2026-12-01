@@ -253,7 +253,8 @@ async function becomeGuest() {
     } catch (error) {
       // "No" is an answer and is kept; a busy or unreachable server is asked
       // again next time.
-      if ([401, 403, 404, 405].includes(Number(error?.status))) guestRefused.add(server);
+      // A server that wanted its own password has not said no to guests.
+      if (!error?.serverPasswordRequired && [401, 403, 404, 405].includes(Number(error?.status))) guestRefused.add(server);
       return false;
     } finally {
       guestAsk = null;
@@ -322,6 +323,8 @@ export async function boot() {
   syncBrowserRoute({ replace: true });
 
   if (wanted) {
+    // A private server asks for its password before it answers anything else.
+    await ensureServerPassword();
     await refreshMe();
     startNotifications();
     await restorePlayback();
@@ -351,6 +354,18 @@ export async function boot() {
   });
   // What one backend has enabled is not what the next one has.
   on("server-changed", () => forgetPlatforms());
+  // The server refused a request for want of its password (it was changed, or
+  // never given): ask for it, then pick up where the page was.
+  window.addEventListener("musoak:server-password", (event) => {
+    if (event?.detail?.server && event.detail.server !== state.server) return;
+    if (passwordAsk) return;
+    updateSession({ gate: "" });
+    if (client) client.gate = "";
+    ensureServerPassword().then(() => {
+      if (!session().gate) return;
+      refreshMe().then(() => refreshCurrent());
+    });
+  });
   window.addEventListener("online", () => markReachable(true));
   window.addEventListener("offline", () => markReachable(false));
   window.addEventListener("focus", () => checkServer());
@@ -1198,6 +1213,98 @@ async function checkServer({ force = false } = {}) {
   }
 }
 
+/**
+ * A private server's password: asked for once per server and kept with its
+ * session, so a browser that has it is never asked again - unless the server's
+ * password changes, which the server says by refusing the next request.
+ *
+ * Resolves once the server either asks for nothing or has been given what it
+ * asks for. Somebody who closes the question without an answer is asked again
+ * the next time the server refuses them.
+ */
+let passwordAsk = null;
+async function ensureServerPassword() {
+  if (!client || !state.server) return;
+  if (passwordAsk) return passwordAsk;
+  const asked = client;
+  passwordAsk = (async () => {
+    let required = false;
+    try {
+      required = await asked.serverPasswordRequired();
+    } catch {
+      return;   // a server that cannot say is not one to lock the page over
+    }
+    if (!required) return;
+    const saved = String(session().gate || "");
+    if (saved && (await asked.checkServerPassword(saved).catch(() => false))) {
+      asked.gate = saved;
+      return;
+    }
+    const password = await askServerPassword(asked);
+    if (!password) return;
+    updateSession({ gate: password });
+    asked.gate = password;
+    await syncSessionCookies();
+  })().finally(() => {
+    passwordAsk = null;
+  });
+  return passwordAsk;
+}
+
+/** The question itself: resolves with a password the server accepted, or "" for
+ *  somebody who put the question away. */
+function askServerPassword(asked) {
+  return new Promise((resolve) => {
+    let accepted = "";
+    const input = h("input", {
+      class: "input",
+      type: "password",
+      autocomplete: "current-password",
+      "aria-label": "Server password",
+      placeholder: "Server password",
+    });
+    const status = h("div", { class: "subtitle", role: "status" });
+    const tryIt = async () => {
+      const value = input.value;
+      if (!value) return false;
+      status.className = "subtitle";
+      status.textContent = "Checking…";
+      const ok = await asked.checkServerPassword(value).catch(() => false);
+      if (!ok) {
+        status.className = "subtitle dialog-error";
+        status.textContent = "That is not this server's password.";
+        input.select();
+        return false;
+      }
+      accepted = value;
+      return true;
+    };
+    input.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter") return;
+      event.preventDefault();
+      document.getElementById("server-password-enter")?.click();
+    });
+    dialog({
+      title: "This server is private",
+      body: h("div", { class: "field server-password" },
+        h("p", { class: "dialog-intro", text: `${serverLabel()} asks for its password before you can use it.` }),
+        input,
+        status),
+      actions: [
+        { label: "Not now" },
+        {
+          id: "server-password-enter",
+          label: "Enter",
+          class: "suggested",
+          onClick: async () => (accepted ? true : (await tryIt()) ? true : false),
+        },
+      ],
+      onOpen: () => input.focus(),
+      onClose: () => resolve(accepted),
+    });
+  });
+}
+
 /** The retry button: try the server again, and bring the view back with it. */
 async function retryServer() {
   await checkServer({ force: true });
@@ -1393,6 +1500,7 @@ function buildClient() {
   const current = session();
   client = new Client({
     server: state.server,
+    gate: current.gate || "",
     token: current.token,
     memberId: current.memberId || ensureMemberId(),
     memberName: current.memberName || "web",
@@ -1416,7 +1524,7 @@ async function syncSessionCookies() {
     await fetch("/ui/session", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ server: state.server, token: session().token || "" }),
+      body: JSON.stringify({ server: state.server, token: session().token || "", gate: session().gate || "" }),
     });
   } catch {
     /* the router is down: every call will say so on its own */
@@ -1723,7 +1831,7 @@ export function switchServer(url) {
   emit("user-changed", null);
   renderBrand();
   renderCorner();
-  refreshMe().then(() => {
+  ensureServerPassword().then(() => refreshMe()).then(() => {
     refreshCurrent();
     startNotifications();
     checkServer({ force: true });

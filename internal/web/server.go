@@ -43,6 +43,9 @@ const (
 	// The session cookies cover what headers cannot: media elements.
 	serverCookie = "ms_server"
 	tokenCookie  = "ms_token"
+	// gateCookie carries a private server's own password for what cannot set
+	// a header: audio, images, the room socket.
+	gateCookie = "ms_gate"
 	// routeParam is how a URL names its backend (for <audio>/<img> sources).
 	routeParam = "ms"
 )
@@ -220,6 +223,7 @@ func (s *Server) handleConfig(w http.ResponseWriter, _ *http.Request) {
 type sessionRequest struct {
 	Server string `json:"server"`
 	Token  string `json:"token"`
+	Gate   string `json:"gate"`
 }
 
 func (s *Server) handleSessionCreate(w http.ResponseWriter, r *http.Request) {
@@ -261,11 +265,24 @@ func (s *Server) handleSessionCreate(w http.ResponseWriter, r *http.Request) {
 		// server cookie now names.
 		http.SetCookie(w, &http.Cookie{Name: tokenCookie, Value: "", Path: "/", MaxAge: -1})
 	}
+	if body.Gate != "" {
+		http.SetCookie(w, &http.Cookie{
+			Name:     gateCookie,
+			Value:    url.QueryEscape(body.Gate),
+			Path:     "/",
+			SameSite: http.SameSiteLaxMode,
+			// Like the token: only ever forwarded to the backend it is for.
+			HttpOnly: true,
+			MaxAge:   365 * 24 * 60 * 60,
+		})
+	} else {
+		http.SetCookie(w, &http.Cookie{Name: gateCookie, Value: "", Path: "/", MaxAge: -1})
+	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
 func (s *Server) handleSessionDelete(w http.ResponseWriter, _ *http.Request) {
-	for _, name := range []string{serverCookie, tokenCookie} {
+	for _, name := range []string{serverCookie, tokenCookie, gateCookie} {
 		http.SetCookie(w, &http.Cookie{Name: name, Value: "", Path: "/", MaxAge: -1})
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})

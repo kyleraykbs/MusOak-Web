@@ -1,5 +1,19 @@
 # Decisions
 
+## 2026-12-01 A private server's password is asked once and kept per server
+- Decision: on boot and on switching servers, `ensureServerPassword` asks
+  `GET /api/v1/gate`; a server that wants a password gets the "This server is
+  private" dialog, checked with `POST /api/v1/gate` before it closes. The
+  password is kept in that server's session (`gate`), sent as
+  `X-MusOak-Password` by `Client`, and handed to the web UI's proxy in
+  `/ui/session` as the HttpOnly `ms_gate` cookie, which the proxy turns into
+  the header for media, images and the socket - only for the backend the
+  session is with, like the token. Any refusal with `serverPasswordRequired`
+  fires `musoak:server-password`, which forgets the old one and asks again.
+  A password refusal never marks a server as refusing guests.
+- Why: Kyle wanted a password in front of a public MusOak, asked by a popup
+  when the web UI connects to (or switches to) a server that has one.
+
 ## 2026-12-01 The offline room test's own fake offline broke reconnecting
 - Decision: `test_a_member_keeps_playing_in_a_room_offline_and_resyncs` puts
   the page's real `fetch` back when it goes online, instead of leaving its

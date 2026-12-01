@@ -34,6 +34,9 @@ func (s *Server) handleAPI(w http.ResponseWriter, r *http.Request) {
 	s.proxy.ServeHTTP(w, r)
 }
 
+// gateHeader is where a request carries a private server's own password.
+const gateHeader = "X-MusOak-Password"
+
 // newProxy is the reverse proxy every API request goes through, built once with
 // the transport. The whole of the routing is in the rewrite: which backend a
 // request goes to has been decided - header, then query, then cookie, then the
@@ -60,6 +63,15 @@ func (s *Server) newProxy() *httputil.ReverseProxy {
 			if out.Out.Header.Get("Authorization") == "" && s.sessionIsWith(out.In) {
 				if cookie, err := out.In.Cookie(tokenCookie); err == nil && cookie.Value != "" {
 					out.Out.Header.Set("Authorization", "Bearer "+cookie.Value)
+				}
+			}
+			// A private server's password, the same way and for the same
+			// reason: kept for the one backend it was given to.
+			if out.Out.Header.Get(gateHeader) == "" && s.sessionIsWith(out.In) {
+				if cookie, err := out.In.Cookie(gateCookie); err == nil && cookie.Value != "" {
+					if value, err := url.QueryUnescape(cookie.Value); err == nil {
+						out.Out.Header.Set(gateHeader, value)
+					}
 				}
 			}
 			out.Out.Header.Del("Cookie")

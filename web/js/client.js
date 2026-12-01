@@ -64,9 +64,12 @@ export function isTimeout(error) {
 
 export class Client {
   /** One backend, one session. */
-  constructor({ server, token = "", memberId = "", memberName = "", timeout = REQUEST_TIMEOUT } = {}) {
+  constructor({ server, token = "", memberId = "", memberName = "", gate = "", timeout = REQUEST_TIMEOUT } = {}) {
     this.server = (server || "").replace(/\/+$/, "");
     this.token = token;
+    // The server's own password, for a server that asks for one before
+    // anything else (its serverPassword setting).
+    this.gate = gate;
     this.memberId = memberId;
     this.memberName = memberName;
     this.timeout = timeout;
@@ -83,6 +86,7 @@ export class Client {
   async request(method, path, body, { timeout = this.timeout } = {}) {
     const headers = { Accept: "application/json", "X-Musoak-Server": this.server };
     if (body !== undefined && body !== null) headers["Content-Type"] = "application/json";
+    if (this.gate) headers["X-MusOak-Password"] = this.gate;
     if (this.token) headers.Authorization = `Bearer ${this.token}`;
     if (this.memberId) headers["X-Member-Id"] = this.memberId;
     if (this.memberName) headers["X-Member-Name"] = this.memberName;
@@ -127,12 +131,23 @@ export class Client {
 
     if (!response.ok) {
       let message = payload.trim();
+      let gated = false;
       try {
-        message = String(JSON.parse(payload).error || message);
+        const parsed = JSON.parse(payload);
+        message = String(parsed.error || message);
+        gated = Boolean(parsed.serverPasswordRequired);
       } catch {
         /* not JSON: the text is the message */
       }
-      throw new ServerError(response.status, message);
+      const error = new ServerError(response.status, message);
+      // The server wants its own password: the page asks for it (app.js).
+      if (gated) {
+        error.serverPasswordRequired = true;
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(new CustomEvent("musoak:server-password", { detail: { server: this.server } }));
+        }
+      }
+      throw error;
     }
     if (!payload) return null;
     try {
@@ -282,6 +297,21 @@ export class Client {
    *  back. Answers with the track. */
   resetTrackSource(trackId, variantId) {
     return this.post(`/api/v1/tracks/${encodeURIComponent(trackId)}/reset`, { variantId });
+  }
+
+  /** Whether this server asks for its own password before anything else. */
+  serverPasswordRequired() {
+    return this.get("/api/v1/gate").then((answer) => Boolean(answer?.required));
+  }
+
+  /** Whether a password is this server's: resolves true or false. */
+  checkServerPassword(password) {
+    return this.post("/api/v1/gate", { password: String(password || "") })
+      .then(() => true)
+      .catch((error) => {
+        if (Number(error?.status) === 401) return false;
+        throw error;
+      });
   }
 
   associateSource(trackId, candidate) {
@@ -965,6 +995,7 @@ export class Client {
 export function clientFor(server, session = {}) {
   return new Client({
     server: server.url || server,
+    gate: session.gate || "",
     token: session.token || "",
     memberId: session.memberId || "",
     memberName: session.memberName || "",
