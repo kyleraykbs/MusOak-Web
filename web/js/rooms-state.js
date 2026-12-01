@@ -56,6 +56,7 @@ export const EVENTS = {
   memberJoined: "member_joined",
   memberLeft: "member_left",
   memberUpdated: "member_updated",
+  trackUpdated: "track_updated",
   hostChanged: "host_changed",
   queueUpdated: "queue_updated",
   playback: "playback",
@@ -125,6 +126,8 @@ export function normalizeItem(raw) {
     artworkUrl: str(source.artworkUrl),
     artistIds: list(source.artistIds).map(str),
     artists: list(source.artists).map(str),
+    // A loose match nobody has confirmed: its row carries a warning.
+    unverified: Boolean(source.unverified),
   };
 }
 
@@ -934,6 +937,23 @@ function onMessage(connection, message) {
     closeRoom("You left this room from another device.");
     return;
   }
+  // A song's source was changed - a loose match turned down, or a source picked
+  // by somebody else in the room. The song on is loaded again from where it
+  // is; the rows' warnings come with the queue events the server sends beside
+  // this one.
+  if (type === EVENTS.trackUpdated && mine) {
+    const data = message.data || {};
+    const running = plugin;
+    const current = connection.state.current?.item;
+    if (running && current && str(current.trackId) === str(data.trackId)) {
+      const onIt = running.player.current?.();
+      if (onIt && str(onIt.id) === str(data.trackId)) onIt.unverified = Boolean(data.unverified);
+      if (data.sourceChanged) {
+        retryItem(str(current.id));
+        if (onIt && str(onIt.roomItemId) === str(current.id)) running.player.reloadCurrent?.();
+      }
+    }
+  }
   // A gap means events were missed and the derived play order may be wrong: the
   // snapshot is the way back. It is measured against the last seq *seen*, not
   // the last one that changed anything - the heartbeat spends a seq every second
@@ -1531,7 +1551,12 @@ async function loadItem(running, item, { positionMs: at = 0, autoplay = true } =
   sayStep(`song:${itemId}`, `Room: ${item.title || "the next song"}`);
   setStatus(running, "");
   try {
-    await player.playRoomTrack({ id: trackId, title: item.title, artists: item.artists, artworkUrl: item.artworkUrl, roomItemId: itemId }, {
+    await player.playRoomTrack({
+      id: trackId, title: item.title, artists: item.artists, artworkUrl: item.artworkUrl, roomItemId: itemId,
+      // A loose match, and who queued it: whoever that is, or the host, is the
+      // one asked whether it is right (views/match-prompt.js).
+      unverified: Boolean(item.unverified), addedBy: str(item.addedBy), durationMs: num(item.durationMs),
+    }, {
       positionMs: startFor(itemId, at), autoplay,
     });
   } finally {

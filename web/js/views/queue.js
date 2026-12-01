@@ -18,6 +18,7 @@
 import { fmtDuration, h, icon, iconButton, iconOr, mount, popover, scheduleFrame, tapOnly, toast, artworkImage } from "../dom.js";
 import { banner, currentClient, inBrowser, navigate, on, registerView, requireLogin } from "../app.js";
 import { player } from "../player.js";
+import { unverifiedMark } from "./sources.js";
 import {
   clear as clearRoom,
   currentRoom,
@@ -717,6 +718,9 @@ function queueRow(projection, row) {
   // when the server is out of reach.
   const badge = heldBadge(row.track?.id || row.trackId || row.key);
   if (badge) buttons.push(badge);
+  // A loose match is checked from the room's own page in a room, where who may
+  // answer is decided; in the player's own queue it is this person's song.
+  if (projection.mode === "player" && row.track?.unverified) buttons.push(unverifiedMark(row.track));
   // The menu a song has wherever it is listed. No plus here: these rows are the
   // queue, and a button that queues what is already queued is a button that
   // cannot do anything.

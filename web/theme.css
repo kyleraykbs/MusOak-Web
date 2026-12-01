@@ -2014,3 +2014,55 @@ body:has(.drawer:not([hidden])) .player-bar > .btn[title="Open the room"] { disp
   color: var(--yellow);
   clip-path: inset(calc(100% - var(--fill, 0%)) 0 0 0);
 }
+
+/* A loosely matched song: a yellow warning beside it that opens the question. */
+.unverified-mark { color: var(--yellow); }
+.btn.unverified-mark { padding-inline: 6px; }
+span.unverified-mark { display: inline-flex; align-items: center; padding-inline: 4px; }
+
+/* A clip to listen to before saying a song is the one: the audio element's own
+   controls, so it can be scrubbed anywhere. */
+.clip-player { display: grid; gap: 6px; margin: 6px 0; }
+.clip-player .clip-audio { width: 100%; min-width: 0; height: 40px; }
+.clip-note:empty { display: none; }
+.verify-song { display: grid; gap: 8px; }
+.verify-wanted { overflow-wrap: anywhere; }
+.find-source-candidate { display: flex; align-items: center; gap: 4px; }
+.find-source-candidate > .find-source-row { flex: 1 1 auto; min-width: 0; }
+.find-source-clip { padding: 0 8px 8px 40px; }
+
+/* "Is this the right song?" while it plays: beside the player, not over it. */
+.match-prompt {
+  position: fixed; z-index: 40;
+  right: 16px; bottom: calc(var(--queue-fab-bottom, 96px) + 56px + 84px);
+  width: min(380px, calc(100vw - 32px));
+  display: grid; grid-template-columns: auto 1fr; gap: 6px 10px; align-items: start;
+  padding: 12px 14px; border-radius: 10px;
+  background: var(--bg1); color: var(--fg1); border: 1px solid var(--yellow);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35);
+}
+.match-prompt-icon { color: var(--yellow); padding-top: 2px; }
+.match-prompt-title { font-weight: 600; }
+.match-prompt-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; }
+
+/* The songs an import could not settle, one row each. */
+.import-review { display: grid; gap: 8px; }
+.import-review-list { display: grid; gap: 6px; max-height: min(60vh, 520px); overflow: auto; }
+.import-review-row { display: grid; gap: 6px; padding: 8px 10px; border-radius: 8px; background: var(--bg1); }
+.import-review-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.import-review-head .title { overflow-wrap: anywhere; }
+.import-review-problem { font-size: 12px; padding: 2px 8px; border-radius: 999px; flex: none; }
+.import-review-problem.missing { color: var(--red); border: 1px solid var(--red); }
+.import-review-problem.unsure { color: var(--yellow); border: 1px solid var(--yellow); }
+.import-review-suggestion { flex-basis: 100%; }
+.import-review-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+
+/* The card with songs waiting: the warning colour, and a count on its corner
+   while the import is still going. */
+.import-card.alert { border-color: var(--yellow); }
+.import-card.alert .import-card-icon { color: var(--yellow); }
+.import-card-alert {
+  position: absolute; top: -7px; right: -7px; min-width: 20px; height: 20px; padding: 0 6px;
+  border-radius: 999px; background: var(--yellow); color: var(--bg0);
+  font-size: 12px; font-weight: 700; line-height: 20px; text-align: center;
+}

@@ -3650,6 +3650,21 @@ class Player {
    * restart it. The resolved sources are dropped first - they are what said
    * there was nothing to play, and they are still what the player holds.
    */
+  /**
+   * Load the song on again from where it is, its source asked for afresh: the
+   * source it had was changed under it - a loose match turned down, or one
+   * picked by hand from another device in the room.
+   */
+  reloadCurrent() {
+    if (this._index < 0 || this._index >= this.queue.length) return false;
+    const track = this.queue[this._index];
+    if (track?.id) this._variants.delete(track.id);
+    this._error = "";
+    this._unplayable = false;
+    this._load(this._index, { startMs: this.positionMs(), autoplay: Boolean(this._playingWanted || !this.isPaused()) });
+    return true;
+  }
+
   retryCurrent() {
     if (this._index < 0 || this._index >= this.queue.length) return false;
     if (!this._error) return false;

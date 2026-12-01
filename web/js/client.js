@@ -266,6 +266,12 @@ export class Client {
    * The pick is deliberate - somebody chose it from a search - so it is
    * attached to that song as it is rather than matched against the library.
    */
+  /** Answer a loose match's question: `correct` keeps its source, and a no
+   *  takes the source away so another can be picked. Answers with the track. */
+  verifyTrack(trackId, correct) {
+    return this.post(`/api/v1/tracks/${encodeURIComponent(trackId)}/verify`, { correct: Boolean(correct) });
+  }
+
   associateSource(trackId, candidate) {
     const body = {
       provider: candidate.provider,

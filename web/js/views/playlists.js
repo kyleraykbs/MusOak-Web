@@ -13,7 +13,7 @@ import {
 import { isSignedIn } from "../state.js";
 import {
   watchImport, subscribeImports, importSettled, importJob, importJobs, importProgressText,
-  setImportBackground, dismissImport,
+  setImportBackground, dismissImport, importReviewLeft,
 } from "../imports.js";
 import * as offline from "../offline.js";
 import { player } from "../player.js";
@@ -662,9 +662,15 @@ function importDialog() {
       if (!settled || settled.background) return undefined;
       watching = null;
       if (settled.state !== "done") throw new Error(settled.error || "the import failed");
-      dismissImport(settled.id);
       toast(importProgressText(settled));
       if (status.isConnected || listEl?.isConnected) await load();
+      // The songs it could not settle are gone through now, while the import
+      // is fresh; the playlist is a button away in the review.
+      if (importReviewLeft(settled).length) {
+        if (status.isConnected) import("./import-review.js").then((view) => view.openImportReview(settled.id));
+        return undefined;
+      }
+      dismissImport(settled.id);
       if (status.isConnected && settled.playlistId) navigate("playlist", { id: settled.playlistId });
       return undefined;
     } catch (error) {
@@ -725,7 +731,7 @@ function importDialog() {
  * puts whatever is still running back behind the page.
  */
 export function openImportProgress() {
-  const shown = importJobs().filter((job) => job.background || job.state === "running");
+  const shown = importJobs().filter((job) => job.background || job.state === "running" || importReviewLeft(job).length);
   if (!shown.length) return;
   const rows = h("div", { class: "import-progress-list" });
   const draw = () => {
@@ -737,9 +743,20 @@ export function openImportProgress() {
         h("div", { class: `subtitle wrap${live.state === "failed" ? " dialog-error" : ""}`, text: importProgressText(live) }),
         h("div", { class: "import-progress-bar", role: "progressbar", "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": String(Math.round(fraction * 100)) },
           h("span", { style: { width: `${Math.round(fraction * 100)}%` } })),
-        live.state === "done" && live.playlistId
+        live.state === "done" && importReviewLeft(live).length
           ? h("button", {
               class: "btn small suggested",
+              "data-action": "review",
+              text: "Go through them",
+              onclick: () => {
+                opened.close();
+                import("./import-review.js").then((view) => view.openImportReview(live.id));
+              },
+            })
+          : null,
+        live.state === "done" && live.playlistId
+          ? h("button", {
+              class: "btn small",
               text: "Open the playlist",
               onclick: () => {
                 opened.close();
@@ -763,7 +780,8 @@ export function openImportProgress() {
         const live = importJob(job.id);
         if (!live) continue;
         if (live.state === "running") setImportBackground(live.id, true);
-        else dismissImport(live.id);
+        // Songs still waiting for somebody stay on the card.
+        else if (!importReviewLeft(live).length) dismissImport(live.id);
       }
     },
   });

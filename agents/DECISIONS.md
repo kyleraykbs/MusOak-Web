@@ -1,5 +1,28 @@
 # Decisions
 
+## 2026-12-01 Loose matches carry a warning, ask while they play, and imports are gone through at the end
+- Decision: a track with `unverified` gets a yellow warning in song lists (and
+  the player's own queue, and room rows - answerable there only by whoever
+  queued it or the host). The warning opens "Is this the right song?": what was
+  asked for, what was found, a clip of it (the whole file in an `<audio
+  controls>`, started a third of the way in, the page's player paused - or, in a
+  room, muted - while it plays) and yes / "No, find it". Playing such a song
+  brings up a small card beside the player with Yes / No / Listen to a clip /
+  Later, once per song per visit. The "Find a source" results each get a play
+  button for a clip. In a room "no" does not open a search: the song loses its
+  source and the room asks the queuer or host, as for any song with none; a
+  `track_updated` with `sourceChanged` reloads the song on every page playing
+  it. An import's `review` is counted on the card while it runs; when it ends
+  with songs left the card stays ("N songs need you", warning colour) and opens
+  a review dialog: Find it (with clips), Use it (a suggestion, with a clip),
+  Check it (the question above), Leave the rest, Open the playlist. An import
+  that ends in front opens the review straight away.
+- Why: Kyle's request of 2026-12-01 (looser matching with a warning, a popup
+  while playing, a clip to scrub, and the import asking at the end), and that a
+  room's flagged song be settled by the person who queued it or the host, for
+  everyone.
+- Reversible: yes.
+
 ## 2026-12-01 A room asks where you are, mutes you beside its speaker, and lets the host kick
 - Decision: rooms are created as "Ask each person" (hybrid, default), "One room,
   one speaker" or "Everyone on their own device"; the host can change it in the

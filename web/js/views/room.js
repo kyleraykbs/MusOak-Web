@@ -10,6 +10,7 @@ import { player } from "../player.js";
 import { artworkTile, trackMenu } from "./playlist.js";
 import { avatarFor, inviteFriendsToRoom } from "./share.js";
 import { listDrag, dragHandle, roomQueueTrack, titleClass, heldBadge, orderFromPlaying, roomRowSubtitle, artistLine } from "./queue.js";
+import { unverifiedMark } from "./sources.js";
 import {
   currentRoom,
   closedRoomReason,
@@ -548,6 +549,14 @@ function queueRow(room, item, index, mine, draggable = false, playingNow = false
       })
     ),
     heldBadge(String(item.trackId || "")),
+    // A loose match: whoever queued it, or the host, says whether it is right,
+    // and the answer reaches everybody (the server publishes it).
+    item.unverified
+      ? unverifiedMark(
+          { id: String(item.trackId || ""), title: item.title, artists: item.artists || [], durationMs: item.durationMs, unverified: true },
+          { mayAnswer: own || isHost(room), search: false }
+        )
+      : null,
     // The plus queues the song and the menu holds its other actions, the same
     // way round as the player's own queue, so both lists read the same.
     iconButton("dots", {

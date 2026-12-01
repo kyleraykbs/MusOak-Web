@@ -1654,6 +1654,33 @@ test("somebody the host kicked is told so, and somebody who left with their plac
   assert.match(closedRoomReason(), /another device/);
 });
 
+// A song's source changed under the room - a loose match turned down, or a
+// source picked on another device: a page playing it loads it again, and a
+// page on another song leaves it alone.
+test("a song whose source changed is loaded again by everybody playing it", async (t) => {
+  t.after(closeRoom);
+  const player = new FakePlayer();
+  player.reloads = 0;
+  player.reloadCurrent = () => { player.reloads += 1; return true; };
+  const song = { ...item("a1", "song", KYLE), unverified: true };
+  const client = fakeClient({ room: roomWith(song, { started: true }), memberId: SAM });
+  t.after(followWithPlayer(player));
+  await enterRoom({ client, roomId: "room-1", rejoin: true });
+  assert.ok(await waitFor(() => player.plays.length === 1));
+  assert.equal(player.current()?.unverified, true, "the player knows the song is a loose match");
+  const socket = client.calls.sockets.at(-1);
+  // Confirmed: the warning goes, the file stays.
+  socket.onEvent({ type: "track_updated", roomId: "room-1", seq: 2, data: { trackId: song.trackId, unverified: false, sourceChanged: false } });
+  assert.equal(player.reloads, 0, "a confirmed song is not loaded again");
+  assert.equal(player.current()?.unverified, false);
+  // Turned down, or replaced: loaded again.
+  socket.onEvent({ type: "track_updated", roomId: "room-1", seq: 3, data: { trackId: song.trackId, unverified: false, sourceChanged: true } });
+  assert.equal(player.reloads, 1, "the song on is loaded again from its new source");
+  // Another song's news is not this one's.
+  socket.onEvent({ type: "track_updated", roomId: "room-1", seq: 4, data: { trackId: "track-other", unverified: false, sourceChanged: true } });
+  assert.equal(player.reloads, 1);
+});
+
 // Somebody listening in two places can leave one of them. Leaving "here" is
 // this page letting go - the server is not told, so the member stays for the
 // other device - and leaving everywhere is the server's, which every other

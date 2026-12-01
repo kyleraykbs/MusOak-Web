@@ -22,6 +22,8 @@ import {
   isHost,
 } from "../rooms-state.js";
 import { findSourceDialog } from "./sources.js";
+// The question a loosely matched song asks while it plays; loaded with the shell.
+import "./match-prompt.js";
 
 // The room page registers itself; this module is what the shell loads. Its
 // host-only notice is shared, since the playbar says the same thing.

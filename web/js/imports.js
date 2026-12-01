@@ -56,6 +56,24 @@ export function setImportBackground(id, background) {
   publish(job);
 }
 
+/**
+ * The songs a job still wants somebody to look at: the ones nothing was found
+ * for, and the ones found only loosely, minus those already settled here.
+ */
+export function importReviewLeft(job) {
+  if (!job) return [];
+  return (job.review || []).filter((entry) => !job.reviewed.has(String(entry.trackId || "")));
+}
+
+/** One of a job's songs has been settled - a source picked, a match confirmed. */
+export function markReviewed(id, trackId) {
+  const job = importJob(id);
+  const key = String(trackId || "");
+  if (!job || !key || job.reviewed.has(key)) return;
+  job.reviewed.add(key);
+  publish(job);
+}
+
 /** Forget a job that has finished; a running one is the server's and stays. */
 export function dismissImport(id) {
   const job = importJob(id);
@@ -102,6 +120,10 @@ export function watchImport(client, jobId, { title = "", background = false, pol
     playlistId: "",
     error: "",
     background: Boolean(background),
+    // The songs the server could not settle, as it finds them, and which of
+    // them have been settled here since.
+    review: [],
+    reviewed: new Set(),
   };
   jobs.set(id, job);
   publish(job);
@@ -131,6 +153,7 @@ async function follow(client, job, pollMs, wait) {
     job.done = Number(answer.done) || 0;
     job.total = Number(answer.total) || 0;
     job.playable = Number(answer.playable) || 0;
+    if (Array.isArray(answer.review)) job.review = answer.review;
     const playlist = answer.playlist || {};
     if (playlist.name && !job.title) job.title = String(playlist.name);
     if (answer.state === "running") {
@@ -157,7 +180,11 @@ function sleep(ms) {
 export function importProgressText(job) {
   if (!job) return "";
   if (job.state === "failed") return job.error || "the import failed";
-  if (job.state === "done") return `Imported ${job.done} track(s), ${job.playable} ready to play`;
+  if (job.state === "done") {
+    const left = importReviewLeft(job).length;
+    const base = `Imported ${job.done} track(s), ${job.playable} ready to play`;
+    return left ? `${base}. ${left} ${left === 1 ? "song needs" : "songs need"} you.` : base;
+  }
   return job.total ? `Finding each song: ${job.done} of ${job.total}…` : "Reading the playlist…";
 }
 
@@ -169,7 +196,23 @@ export function importProgressText(job) {
  */
 export function importSummary(all = importJobs()) {
   const running = all.filter((job) => job.state === "running" && job.background);
-  if (!running.length) return null;
+  // Songs piled up for somebody to look at, from imports that have finished
+  // (or are still going behind the page).
+  const waiting = all.filter((job) => job.state !== "failed" && importReviewLeft(job).length);
+  const needs = waiting.reduce((sum, job) => sum + importReviewLeft(job).length, 0);
+  if (!running.length) {
+    if (!needs) return null;
+    const one = waiting.length === 1 ? waiting[0] : null;
+    return {
+      count: 0,
+      done: 0,
+      total: 0,
+      needs,
+      title: one && one.title ? `\u201c${one.title}\u201d` : "Imported playlists",
+      progress: `${needs} ${needs === 1 ? "song needs" : "songs need"} you`,
+      fraction: 1,
+    };
+  }
   const done = running.reduce((sum, job) => sum + job.done, 0);
   const total = running.reduce((sum, job) => sum + job.total, 0);
   const one = running.length === 1 ? running[0] : null;
@@ -182,6 +225,7 @@ export function importSummary(all = importJobs()) {
     // less than saying so.
     progress: total ? `${done} / ${total}` : "reading…",
     fraction: total ? Math.min(1, done / total) : 0,
+    needs,
   };
 }
 

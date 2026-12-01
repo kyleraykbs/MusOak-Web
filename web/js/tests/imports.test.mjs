@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 
 import {
   watchImport, importJobs, importJob, subscribeImports, setImportBackground, dismissImport,
-  importSettled, importSummary, importProgressText, resetImports,
+  importSettled, importSummary, importProgressText, resetImports, importReviewLeft, markReviewed,
 } from "../imports.js";
 
 /** A server whose job answers the next of `answers` each time it is asked. */
@@ -97,4 +97,35 @@ test("a server having a bad moment is asked again; one that has no such job is b
   const refused = fakeClient([{ state: "failed", error: "that playlist is private" }]);
   watchImport(refused, "private", { wait: noWait });
   assert.equal((await importSettled("private")).error, "that playlist is private");
+});
+
+test("songs an import could not settle stay on the card until somebody goes through them", async (t) => {
+  resetImports();
+  t.after(resetImports);
+  let answer = { state: "running", done: 3, total: 10, review: [{ trackId: "a", title: "A", problem: "missing" }] };
+  const client = { importStatus: () => Promise.resolve(answer) };
+  const ticks = [];
+  const wait = () => new Promise((resolve) => ticks.push(resolve));
+  const job = watchImport(client, "job-r", { title: "Christmas", background: true, wait });
+  const step = async () => {
+    while (!ticks.length) await new Promise((resolve) => setTimeout(resolve, 1));
+    ticks.shift()();
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  };
+  await step();
+  assert.equal(importSummary().needs, 1, "a song that needs somebody is counted while it runs");
+  answer = { state: "done", done: 10, total: 10, playable: 8,
+    review: [{ trackId: "a", title: "A", problem: "missing" }, { trackId: "b", title: "B", problem: "unsure" }] };
+  await step();
+  assert.equal(job.state, "done");
+  const summary = importSummary();
+  assert.ok(summary, "the card stays for the songs that need somebody");
+  assert.equal(summary.count, 0);
+  assert.equal(summary.needs, 2);
+  assert.match(summary.progress, /2 songs need you/);
+  assert.match(importProgressText(job), /2 songs need you/);
+  markReviewed(job.id, "a");
+  assert.deepEqual(importReviewLeft(job).map((entry) => entry.trackId), ["b"]);
+  markReviewed(job.id, "b");
+  assert.equal(importSummary(), null, "with every song settled the card has nothing to say");
 });

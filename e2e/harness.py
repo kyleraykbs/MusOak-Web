@@ -83,6 +83,10 @@ def by(selector):
     return By.CSS_SELECTOR, selector
 
 
+
+# Where the browser's own scripts live; an error from one is not the app's.
+BROWSER_INTERNALS = ("moz-src://", "chrome://", "resource://")
+
 class WaitTimeout(AssertionError):
     """A wait ran out. An AssertionError, because that is what it is."""
 
@@ -174,6 +178,11 @@ class Ui:
         self._read_log()
         seen = []
         for entry in [*self._errors, *self._log_entries]:
+            # Firefox's own code reports its own troubles on the same console
+            # (its tab actors can be caught mid-navigation); those are the
+            # browser's, not the page's.
+            if str(entry.get("text") or "").startswith(BROWSER_INTERNALS):
+                continue
             if entry not in seen:
                 seen.append(entry)
         return seen

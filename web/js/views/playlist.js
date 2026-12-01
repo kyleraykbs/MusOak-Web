@@ -28,6 +28,7 @@ import * as offline from "../offline.js";
 import { player } from "../player.js";
 import { artistLine, artistLineNode, dragHandle, goToArtistItem, listDrag, playOne, playTracks, providerErrorLines, queueButton, queueNextTracks, queueLastTracks, reportError, shuffleItems } from "./queue.js";
 import { shareTrack } from "./share.js";
+import { unverifiedMark } from "./sources.js";
 
 registerView({
   id: "playlist",
@@ -338,6 +339,8 @@ export function trackRow({ track, position, client, onActivate, menu = [], trail
     drag,
     artworkTile(client, track.artworkUrl, "small"),
     h("div", { class: "grow" }, h("div", { class: "title", text: track.title || "" }), artistLineNode(artistLine(track), (track.artistIds || [])[0])),
+    // A loose match: the warning, and the way to say whether it is right.
+    unverifiedMark(track),
     rating != null ? h("span", { class: "time track-rating-value", text: `${Number(rating).toFixed(1)}/5.0` }) : null,
     h("span", { class: "time", text: track.durationMs ? fmtDuration(track.durationMs) : "" }),
     queueButton(track, { class: "btn flat round" }),

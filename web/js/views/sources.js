@@ -7,7 +7,8 @@
 
 import { banner, currentClient, navigate, requireLogin } from "../app.js";
 import { state } from "../state.js";
-import { clear, h, icon, mount, dialog, toast, loadingState, menuNotice, skeletonRows } from "../dom.js";
+import { clear, h, icon, iconButton, mount, dialog, toast, loadingState, menuNotice, skeletonRows } from "../dom.js";
+import { player } from "../player.js";
 import { platformFilter, enabledPlatforms } from "../platforms.js";
 
 /**
@@ -45,14 +46,24 @@ export function findSourceDialog(track, { onDone, onClose, query = "" } = {}) {
   const results = h("div", { class: "find-source-results" });
   let searchGeneration = 0;
 
-  /** One result: a rendition a provider offers, ready to be attached. */
+  // One clip at a time, under the row it belongs to.
+  let preview = null;
+  const stopPreview = () => {
+    preview?.clip.stop();
+    preview?.slot.remove();
+    preview = null;
+  };
+
+  /** One result: a rendition a provider offers, ready to be attached, with a
+   *  clip of it to listen to first. */
   const candidateRow = (group, variant) => {
     const title = variant.title || group.track?.title || "";
     const artists = (variant.artists || group.track?.artists || []).join(", ");
-    return h(
+    const pick = h(
       "button",
       {
         class: "menu-item find-source-row",
+        title: "Use this one",
         onclick: () => attach(variant, title, artists),
       },
       h("span", { class: "find-source-provider", text: variant.provider || "" }),
@@ -62,6 +73,25 @@ export function findSourceDialog(track, { onDone, onClose, query = "" } = {}) {
       ),
       h("span", { class: "subtitle", text: fmtDuration(variant.durationMs || 0) })
     );
+    const row = h("div", { class: "find-source-candidate" });
+    const listen = variant.id
+      ? iconButton("play", {
+          class: "btn flat small find-source-listen",
+          title: "Listen to a bit of it",
+          onclick: () => {
+            const mine = preview?.variantId === variant.id;
+            stopPreview();
+            if (mine) return;
+            const clip = clipPlayer(client, variant.id, { durationMs: variant.durationMs });
+            const slot = h("div", { class: "find-source-clip" }, clip.node);
+            row.after(slot);
+            preview = { variantId: variant.id, clip, slot };
+          },
+        })
+      : null;
+    if (listen) listen.dataset.action = "preview";
+    row.append(listen || h("span"), pick);
+    return row;
   };
 
   const attach = async (variant, title, artists) => {
@@ -76,6 +106,7 @@ export function findSourceDialog(track, { onDone, onClose, query = "" } = {}) {
         durationMs: variant.durationMs || 0,
       });
       toast(`${title} is now a source of this song.`);
+      stopPreview();
       close();
       onDone?.();
     } catch (error) {
@@ -127,7 +158,10 @@ export function findSourceDialog(track, { onDone, onClose, query = "" } = {}) {
       results
     ),
     actions: [{ label: "Close", onClick: () => close() }],
-    onClose: () => onClose?.(),
+    onClose: () => {
+      stopPreview();
+      onClose?.();
+    },
     onOpen: () => {
       input.focus();
       if (query) {
@@ -149,6 +183,208 @@ export function findSourceDialog(track, { onDone, onClose, query = "" } = {}) {
     .catch(() => {});
 
   return { close };
+}
+
+/**
+ * A clip of one rendition, to listen to before saying it is the song.
+ *
+ * It is the whole file in an audio element with its own controls, so it can be
+ * scrubbed anywhere, started a third of the way in - past the intro, where a
+ * song is most itself. The rendition may not be on the server yet: it is
+ * fetched first, and the clip says so while it waits.
+ *
+ * The page's own player is quiet while the clip plays - paused outside a room,
+ * muted in one (a room's song is not this page's to stop) - and is given back
+ * as it was when the clip stops.
+ */
+export function clipPlayer(client, variantId, { durationMs = 0 } = {}) {
+  const note = h("div", { class: "subtitle clip-note", role: "status", text: "Getting the song ready…" });
+  const audio = h("audio", { class: "clip-audio", controls: true, preload: "auto" });
+  const node = h("div", { class: "clip-player" }, note, audio);
+  let stopped = false;
+  let quieted = null;
+
+  const quiet = () => {
+    if (quieted) return;
+    const inRoom = Boolean(player.inRoom?.());
+    quieted = { inRoom, wasPlaying: !player.isPaused?.(), wasMuted: Boolean(player.muted?.()) };
+    if (inRoom) {
+      if (!quieted.wasMuted) player.setMuted?.(true, { remember: false });
+    } else if (quieted.wasPlaying) {
+      player.pause?.();
+    }
+  };
+  const giveBack = () => {
+    const was = quieted;
+    quieted = null;
+    if (!was) return;
+    if (was.inRoom) {
+      if (!was.wasMuted) player.setMuted?.(false);
+    } else if (was.wasPlaying) {
+      player.resume?.();
+    }
+  };
+  audio.addEventListener("play", quiet);
+  audio.addEventListener("pause", giveBack);
+  audio.addEventListener("ended", giveBack);
+  audio.addEventListener("loadedmetadata", () => {
+    const length = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : Number(durationMs) / 1000;
+    if (length > 20) audio.currentTime = Math.floor(length / 3);
+  });
+
+  Promise.resolve()
+    .then(() => client.startDownload(variantId, true))
+    .then(() => {
+      if (stopped) return;
+      note.textContent = "";
+      audio.src = client.mediaUrl(variantId);
+      return audio.play().catch(() => {
+        note.textContent = "Press play to listen.";
+      });
+    })
+    .catch((error) => {
+      if (stopped) return;
+      note.textContent = `This one could not be fetched: ${error?.message || error}`;
+    });
+
+  return {
+    node,
+    stop() {
+      stopped = true;
+      audio.pause();
+      audio.removeAttribute("src");
+      audio.load?.();
+      giveBack();
+    },
+  };
+}
+
+/** Somebody has answered a loose match's question this session: it is not
+ *  asked again when the song comes round. */
+const answered = new Set();
+
+export function verifyAnswered(trackId) {
+  return answered.has(String(trackId || ""));
+}
+
+/**
+ * Is this the right song? A loose match plays with a warning until somebody
+ * says, and this is where they say: a clip of what was found beside what was
+ * asked for, and yes or no. No takes that source away and opens the search, so
+ * the right one can be picked - with clips of those too.
+ *
+ * `onDone(answer)` hears "yes", "no" (and the search was opened) or "picked"
+ * (a source was attached from that search).
+ */
+export function verifyDialog(track, { onDone, search = true } = {}) {
+  const client = currentClient();
+  if (!client || !track?.id) return null;
+  const wanted = [track.title || "This song", (track.artists || []).join(", ")].filter(Boolean).join(" \u2014 ");
+  let clip = null;
+  let closed = false;
+  const clipSlot = h("div", { class: "verify-clip" }, h("p", { class: "subtitle", text: "Finding what we matched…" }));
+  const found = h("div", { class: "subtitle verify-found", text: "" });
+  // A row that came from a room or an import knows the song is unverified but
+  // not which source it is: the track says.
+  Promise.resolve(track.unverifiedVariantId ? track : client.track(track.id))
+    .then((full) => {
+      const variantId = String(full?.unverifiedVariantId || "");
+      if (closed) return;
+      if (!variantId) {
+        mount(clipSlot, h("p", { class: "subtitle", text: "This song has been settled already." }));
+        return;
+      }
+      clip = clipPlayer(client, variantId, { durationMs: track.durationMs || full?.durationMs });
+      mount(clipSlot, clip.node);
+      return client.sources?.(track.id).then((payload) => {
+        const source = (payload?.sources || []).find((entry) => String(entry.variantId || "") === variantId);
+        if (!source) return;
+        const name = [source.title, (source.artists || []).join(", ")].filter(Boolean).join(" \u2014 ");
+        found.textContent = `Found: ${name}${source.provider ? ` (${source.provider})` : ""}${source.durationMs ? ` \u00b7 ${fmtDuration(source.durationMs)}` : ""}`;
+      });
+    })
+    .catch(() => {
+      if (!closed) mount(clipSlot, h("p", { class: "subtitle", text: "The match could not be read." }));
+    });
+  const answer = async (correct) => {
+    answered.add(String(track.id));
+    try {
+      await client.verifyTrack(track.id, correct);
+    } catch (error) {
+      if (error?.status === 401) {
+        requireLogin();
+        return;
+      }
+      banner(error?.message || String(error), "error");
+      return;
+    }
+    if (correct) {
+      toast(`\u201c${track.title || "The song"}\u201d is marked as right.`);
+      onDone?.("yes");
+      return;
+    }
+    onDone?.("no");
+    // In a room the song goes back to having no source, and the room asks
+    // whoever may answer: a second search here would be the same question twice.
+    if (!search) return;
+    findSourceDialog(track, {
+      query: [track.title, (track.artists || [])[0]].filter(Boolean).join(" "),
+      onDone: () => onDone?.("picked"),
+    });
+  };
+  const ref = dialog({
+    title: "Is this the right song?",
+    body: h(
+      "div",
+      { class: "verify-song" },
+      h("p", { class: "dialog-intro", text: "We couldn\u2019t match this song exactly, so this is our best guess. Have a listen." }),
+      h("div", { class: "verify-wanted" }, h("span", { class: "subtitle", text: "Looking for: " }), h("span", { text: `${wanted}${track.durationMs ? ` \u00b7 ${fmtDuration(track.durationMs)}` : ""}` })),
+      found,
+      clipSlot
+    ),
+    actions: [
+      { label: "Not now" },
+      { id: "verify-no", label: "No, find it", onClick: () => answer(false) },
+      { id: "verify-yes", label: "Yes, that\u2019s it", class: "suggested", onClick: () => answer(true) },
+    ],
+    onClose: () => {
+      closed = true;
+      clip?.stop();
+    },
+  });
+  return ref;
+}
+
+/**
+ * The warning a loosely matched song carries in a list: a button that opens
+ * the question. `mayAnswer: false` draws the mark alone - in a room the song is
+ * whoever queued it's to settle, or the host's.
+ */
+export function unverifiedMark(track, { mayAnswer = true, onDone, search = true } = {}) {
+  if (!track?.unverified) return null;
+  const label = "We couldn\u2019t match this song exactly. Check it";
+  if (!mayAnswer) {
+    return h("span", { class: "unverified-mark", title: "We couldn\u2019t match this song exactly", "aria-label": "not matched exactly" }, icon("warning", 14));
+  }
+  const mark = iconButton("warning", {
+    class: "btn flat small unverified-mark",
+    title: label,
+    onclick: (event) => {
+      event.stopPropagation();
+      verifyDialog(track, {
+        search,
+        onDone: (answer) => {
+          // Answered: the row stops asking, whatever the list does next.
+          track.unverified = false;
+          mark.remove();
+          onDone?.(answer);
+        },
+      });
+    },
+  });
+  // iconButton takes no other attributes: the handle tests and styles use.
+  mark.dataset.action = "verify";
+  return mark;
 }
 
 /** A duration as m:ss, for a result row. */

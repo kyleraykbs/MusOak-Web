@@ -12,7 +12,7 @@ import {
   isSignedIn, setServer, rememberServer, knownServers, serverLabel, serverId, forgetServer, forgetRoom, renameServer as setServerName, iconVersion, userIdOf,
 } from "./state.js";
 import { Client, isTimeout, randomId } from "./client.js";
-import { subscribeImports, importSummary, importJob, dismissImport } from "./imports.js";
+import { subscribeImports, importSummary, importJob, importJobs, importReviewLeft, dismissImport } from "./imports.js";
 import { linkedItem } from "./links.js";
 import { forgetPlatforms } from "./platforms.js";
 import { enterRoom, rejoinRoom, roomsTabTarget } from "./rooms-state.js";
@@ -658,7 +658,7 @@ function buildLayout() {
   layout.importCard = h("button", {
     class: "import-card",
     hidden: true,
-    onclick: () => import("./views/playlists.js").then((view) => view.openImportProgress()),
+    onclick: () => openImportCard(),
   });
   mount(document.getElementById("app"), layout.sidebar, layout.main, layout.player, layout.drawer, layout.fab, layout.importCard);
   subscribeImports(onImportChanged);
@@ -742,25 +742,50 @@ function renderImportCard() {
   const summary = importSummary();
   card.hidden = !summary;
   if (!summary) return;
-  card.title = "Show the import";
-  card.setAttribute("aria-label", `${summary.title}, ${summary.progress}. Show the import.`);
+  const alert = summary.needs > 0;
+  card.classList.toggle("alert", alert);
+  card.title = summary.count ? "Show the import" : "Go through the songs that need you";
+  card.setAttribute("aria-label", `${summary.title}, ${summary.progress}${alert && summary.count ? `, ${summary.needs} to look at` : ""}. ${card.title}.`);
   mount(card,
-    h("span", { class: "import-card-icon" }, icon("download", 16)),
+    h("span", { class: "import-card-icon" }, icon(summary.count ? "download" : "warning", 16)),
     h("span", { class: "import-card-copy" },
       h("span", { class: "import-card-title", text: summary.title }),
       h("span", { class: "import-card-count", text: summary.progress })),
+    // Songs piling up while it is still going: a count on the corner.
+    alert && summary.count
+      ? h("span", { class: "import-card-alert", title: `${summary.needs} ${summary.needs === 1 ? "song needs" : "songs need"} you`, text: String(summary.needs) })
+      : null,
     h("span", { class: "import-card-bar" }, h("span", { style: { width: `${Math.round(summary.fraction * 100)}%` } })));
+}
+
+/** What pressing the card opens: the imports still running, or - when all that
+ *  is left is songs waiting for somebody - the review of them. */
+function openImportCard() {
+  const running = importJobs().some((job) => job.state === "running");
+  const waiting = importJobs().filter((job) => job.state === "done" && importReviewLeft(job).length);
+  if (!running && waiting.length === 1) {
+    import("./views/import-review.js").then((view) => view.openImportReview(waiting[0].id));
+    return;
+  }
+  import("./views/playlists.js").then((view) => view.openImportProgress());
 }
 
 /** An import moved on. One that ends behind the page says so itself: nobody is
  *  looking at a dialog that could. */
+const announced = new Set();
 function onImportChanged(job) {
   renderImportCard();
-  if (job.state === "running" || !job.background || !importJob(job.id)) return;
+  if (job.state === "running" || !job.background || !importJob(job.id) || announced.has(job.id)) return;
+  announced.add(job.id);
   const name = job.title ? `“${job.title}”` : "the playlist";
-  if (job.state === "done") toast(`Imported ${name}: ${job.done} track(s), ${job.playable} ready to play`);
-  else banner(`Importing ${name} failed: ${job.error || "the import failed"}`, "error");
-  dismissImport(job.id);
+  const left = importReviewLeft(job).length;
+  if (job.state === "done") {
+    toast(`Imported ${name}: ${job.done} track(s), ${job.playable} ready to play${left ? `. ${left} ${left === 1 ? "song needs" : "songs need"} you: see the card by the queue button.` : ""}`);
+  } else {
+    banner(`Importing ${name} failed: ${job.error || "the import failed"}`, "error");
+  }
+  // Songs waiting for somebody keep the job, and the card with them.
+  if (job.state !== "done" || !left) dismissImport(job.id);
   if (state.view === "playlists") refreshCurrent();
 }
 
