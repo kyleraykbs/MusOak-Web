@@ -1,5 +1,15 @@
 # Decisions
 
+## 2026-12-09 A browser that had an account keeps a pass, not the password
+- Decision: `ensureServerPassword` reads `GET /api/v1/gate` with
+  `Client.gateStatus`, and a `pass` in the answer replaces the session's
+  `gate` (`keepGatePass`), so it rides the same header and cookie. Signing in
+  asks for a pass as well. The password question has "I have an account",
+  which opens sign-in instead; while that is open a refusal does not ask again
+  (`gateSignIn`).
+- Why: MusOak 2026-12-09 lets an account past the server password for good
+  (Kyle, after Lain was asked once their session expired).
+
 ## 2026-12-01 A private server's password is asked once and kept per server
 - Decision: on boot and on switching servers, `ensureServerPassword` asks
   `GET /api/v1/gate`; a server that wants a password gets the "This server is

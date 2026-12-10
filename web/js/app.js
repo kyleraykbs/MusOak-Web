@@ -358,7 +358,7 @@ export async function boot() {
   // never given): ask for it, then pick up where the page was.
   window.addEventListener("musoak:server-password", (event) => {
     if (event?.detail?.server && event.detail.server !== state.server) return;
-    if (passwordAsk) return;
+    if (passwordAsk || gateSignIn) return;
     updateSession({ gate: "" });
     if (client) client.gate = "";
     ensureServerPassword().then(() => {
@@ -1218,23 +1218,32 @@ async function checkServer({ force = false } = {}) {
  * session, so a browser that has it is never asked again - unless the server's
  * password changes, which the server says by refusing the next request.
  *
+ * A browser somebody with an account has been signed in on is never asked at
+ * all: the server hands a signed-in browser a pass, kept in the password's
+ * place, which outlives the session, signing out and a new password. And the
+ * question itself offers signing in instead, for an account on a new browser.
+ *
  * Resolves once the server either asks for nothing or has been given what it
  * asks for. Somebody who closes the question without an answer is asked again
  * the next time the server refuses them.
  */
 let passwordAsk = null;
+// The sign-in offered by the question is open: a refusal meanwhile (the page
+// trying to carry on as a guest) is not a reason to ask again over it.
+let gateSignIn = false;
 async function ensureServerPassword() {
   if (!client || !state.server) return;
   if (passwordAsk) return passwordAsk;
   const asked = client;
   passwordAsk = (async () => {
-    let required = false;
+    let answer = null;
     try {
-      required = await asked.serverPasswordRequired();
+      answer = await asked.gateStatus();
     } catch {
       return;   // a server that cannot say is not one to lock the page over
     }
-    if (!required) return;
+    if (asked === client) await keepGatePass(answer);
+    if (!answer?.required) return;
     const saved = String(session().gate || "");
     if (saved && (await asked.checkServerPassword(saved).catch(() => false))) {
       asked.gate = saved;
@@ -1251,8 +1260,18 @@ async function ensureServerPassword() {
   return passwordAsk;
 }
 
+/** Keeps the pass a private server hands a signed-in browser, in place of its
+ *  password, so this browser is never asked again. */
+async function keepGatePass(answer) {
+  const pass = String(answer?.pass || "");
+  if (!pass || !client) return;
+  updateSession({ gate: pass });
+  client.gate = pass;
+  await syncSessionCookies();
+}
+
 /** The question itself: resolves with a password the server accepted, or "" for
- *  somebody who put the question away. */
+ *  somebody who put the question away (or chose to sign in instead). */
 function askServerPassword(asked) {
   return new Promise((resolve) => {
     let accepted = "";
@@ -1292,6 +1311,17 @@ function askServerPassword(asked) {
         status),
       actions: [
         { label: "Not now" },
+        {
+          // An account is its own way in: whoever has one is never asked
+          // for the server's password again on this browser.
+          id: "server-password-sign-in",
+          label: "I have an account",
+          onClick: () => {
+            gateSignIn = true;
+            setTimeout(() => openLogin({ onClose: () => { gateSignIn = false; } }), 0);
+            return true;
+          },
+        },
         {
           id: "server-password-enter",
           label: "Enter",
@@ -1879,7 +1909,7 @@ function maybeLoginPopup() {
   if (asks && (!isSignedIn() || isGuest()) && !skipped) openLogin({ arrival: true });
 }
 
-export function openLogin({ arrival = false, register = false } = {}) {
+export function openLogin({ arrival = false, register = false, onClose } = {}) {
   const username = h("input", { class: "input", placeholder: "username", autocomplete: "username" });
   const password = h("input", { class: "input", type: "password", placeholder: "password", autocomplete: "current-password" });
   const status = h("span", { class: "subtitle" });
@@ -1905,6 +1935,8 @@ export function openLogin({ arrival = false, register = false } = {}) {
       else await client.login(username.value.trim(), password.value);
       updateSession({ token: client.token, loginSkipped: true });
       await syncSessionCookies();
+      // A private server's pass for this browser, now that it has an account.
+      await client.gateStatus().then(keepGatePass).catch(() => {});
       await refreshMe();
       // A room membership carries the name and picture it was made with, so
       // signing in has to join again for the room to show who this now is.
@@ -1961,6 +1993,7 @@ export function openLogin({ arrival = false, register = false } = {}) {
       { id: "submit", label: registering ? "Create account" : "Sign in", class: "suggested", onClick: submit },
     ],
     onOpen: () => username.focus(),
+    onClose,
   });
   return { close };
 }

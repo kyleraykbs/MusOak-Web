@@ -299,6 +299,12 @@ export class Client {
     return this.post(`/api/v1/tracks/${encodeURIComponent(trackId)}/reset`, { variantId });
   }
 
+  /** The server's answer about its own password: `required`, and for a
+   *  signed-in device without one yet, a `pass` to send in its place. */
+  gateStatus() {
+    return this.get("/api/v1/gate");
+  }
+
   /** Whether this server asks for its own password before anything else. */
   serverPasswordRequired() {
     return this.get("/api/v1/gate").then((answer) => Boolean(answer?.required));
