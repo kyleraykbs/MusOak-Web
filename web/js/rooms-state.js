@@ -882,6 +882,20 @@ export async function leaveRoom({ client = null, roomId = "", everywhere = true 
 }
 
 /**
+ * End the room for everybody in it - the host's to do. The server is asked
+ * first, so a refusal leaves this page in the room; the room_closed that
+ * follows takes everybody else out.
+ */
+export async function endRoom({ client = null, roomId = "" } = {}) {
+  const connection = active;
+  const target = str(roomId) || (connection ? connection.roomId : "");
+  const api = client || (connection ? connection.client : null);
+  if (!api || !target) return;
+  await api.endRoom(target);
+  if (active && active.roomId === target) closeRoom("You ended the room.");
+}
+
+/**
  * How many places this member is listening to the room from, this page
  * included - asked of the server, since it is the one counting sockets. One
  * when it cannot be read: a leave should not wait on a question.

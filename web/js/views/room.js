@@ -16,6 +16,7 @@ import {
   closedRoomReason,
   subscribe,
   leaveRoom,
+  endRoom,
   listeningPlaces,
   refreshRoom,
   myQueue,
@@ -277,6 +278,9 @@ function header(room) {
   const mine = isHost(room);
   const actions = h("div", { class: "room-card-actions" },
     h("button", { class: "btn", text: "Invite", title: `Invite friends to “${room.name}”`, onclick: () => inviteFriendsToRoom(room) }),
+    leavingEndsRoom(room)
+      ? h("button", { class: "btn destructive", text: "End room", title: `End “${room.name}” for everyone in it`, onclick: () => end() })
+      : null,
     h("button", { class: "btn destructive", text: "Leave", title: `Leave “${room.name}”`, onclick: () => leave() })
   );
   return h("div", { class: "card room-header" },
@@ -813,6 +817,34 @@ export async function askWhereToLeave(client, room) {
       onClose: () => resolve(answer),
     });
   });
+}
+
+/** Ask the host to be sure, then end the room for everybody in it. */
+async function end() {
+  const room = currentRoom();
+  const client = currentClient();
+  if (!room || !client) return;
+  const name = room.name || "the room";
+  const sure = await new Promise((resolve) => {
+    let answer = false;
+    dialog({
+      title: `End \u201c${name}\u201d?`,
+      body: h("p", { class: "dialog-intro", text: "Everybody in it is taken out, and the queue goes with it." }),
+      actions: [
+        { label: "Cancel" },
+        { id: "end-room", label: "End the room", class: "destructive", onClick: () => { answer = true; } },
+      ],
+      onClose: () => resolve(answer),
+    });
+  });
+  if (!sure) return;
+  try {
+    await endRoom({ client, roomId: room.roomId });
+    toast(`ended ${name}`);
+    navigate("rooms");
+  } catch (error) {
+    report(error);
+  }
 }
 
 async function leave() {

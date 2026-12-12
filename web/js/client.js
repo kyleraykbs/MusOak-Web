@@ -875,6 +875,11 @@ export class Client {
     return this.post(`/api/v1/rooms/${roomId}/me`, settings).then(this.roomSnapshot);
   }
 
+  /** End the room for everybody in it: its host's to do. */
+  endRoom(roomId) {
+    return this.post(`/api/v1/rooms/${roomId}/end`);
+  }
+
   leaveRoom(roomId) {
     return this.post(`/api/v1/rooms/${roomId}/leave`).then((payload) => payload?.room || payload || {});
   }

@@ -1,5 +1,14 @@
 # Decisions
 
+## 2026-12-11 The host has an End room button
+- Decision: the room header shows "End room" beside Leave to whoever may end
+  the room (`leavingEndsRoom`: its owner, or a host with no owner in the room).
+  It asks once, calls `POST /api/v1/rooms/{id}/end` (`endRoom`), and lets go of
+  the room only after the server agreed.
+- Why: Kyle asked that the host have an option to end the room. Leave already
+  ended a host's room, but behind a button that says Leave.
+- Reversible: yes
+
 ## 2026-12-09 A browser that had an account keeps a pass, not the password
 - Decision: `ensureServerPassword` reads `GET /api/v1/gate` with
   `Client.gateStatus`, and a `pass` in the answer replaces the session's

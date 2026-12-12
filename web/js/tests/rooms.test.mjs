@@ -30,6 +30,7 @@ import {
   enterRoom,
   closeRoom,
   leaveRoom,
+  endRoom,
   listeningPlaces,
   closedRoomReason,
   pause,
@@ -326,7 +327,7 @@ const BASE_ROOM = {
 };
 
 function fakeClient({ room = BASE_ROOM, memberId = KYLE } = {}) {
-  const calls = { joins: [], commands: [], leaves: [], sockets: [], snapshots: 0 };
+  const calls = { joins: [], commands: [], leaves: [], ends: [], sockets: [], snapshots: 0 };
   const client = {
     memberId,
     calls,
@@ -363,6 +364,11 @@ function fakeClient({ room = BASE_ROOM, memberId = KYLE } = {}) {
     leaveRoom(roomId) {
       calls.leaves.push(roomId);
       return Promise.resolve({});
+    },
+    endRoom(roomId) {
+      calls.ends.push(roomId);
+      if (client.endRefused) return Promise.reject(new Error("only the host may do that"));
+      return Promise.resolve();
     },
   };
   return client;
@@ -1791,4 +1797,21 @@ test("leaving ends the room only for its host, and not for a stand-in", () => {
   assert.equal(leavingEndsRoom(room("b", "b", "a")), false, "a stand-in while the owner is away");
   assert.equal(leavingEndsRoom(room("b", "a", "a")), false, "a member who does not lead it");
   assert.equal(normalizeSnapshot({ id: "r", owner: "a" }).owner, "a");
+});
+
+test("the host ending the room asks the server first and lets go after", async (t) => {
+  t.after(closeRoom);
+  const first = item("a1", "first", KYLE);
+  const client = fakeClient({ room: roomWith(first, { started: true }), memberId: KYLE });
+  await enterRoom({ client, roomId: "room-1", rejoin: true });
+
+  client.endRefused = true;
+  await assert.rejects(endRoom({ client, roomId: "room-1" }));
+  assert.ok(currentRoom(), "a refused end leaves this page in the room");
+
+  client.endRefused = false;
+  await endRoom({ client, roomId: "room-1" });
+  assert.deepEqual(client.calls.ends, ["room-1", "room-1"]);
+  assert.equal(currentRoom(), null, "this page is out of the ended room");
+  assert.equal(closedRoomReason(), "You ended the room.");
 });
