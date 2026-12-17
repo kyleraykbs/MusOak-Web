@@ -855,6 +855,24 @@ class Player {
     this._saveSoon();
   }
 
+  /** Say a song was skipped for having no source - once for several skipped
+   *  together, rather than a notice each. */
+  _saySkipped(track) {
+    this._skippedTitles = [...(this._skippedTitles || []), track?.title || "a song"];
+    clearTimeout(this._skippedTimer);
+    this._skippedTimer = setTimeout(() => {
+      const titles = this._skippedTitles || [];
+      this._skippedTitles = [];
+      if (!titles.length) return;
+      const named = titles.length === 1
+        ? `\u201c${titles[0]}\u201d`
+        : titles.length <= 3
+          ? titles.slice(0, -1).map((t) => `\u201c${t}\u201d`).join(", ") + ` and \u201c${titles[titles.length - 1]}\u201d`
+          : `${titles.length} songs`;
+      toast(`Skipped ${named} \u2014 no source to play from`, 5000);
+    }, 1500);
+  }
+
   /** Whether a song has been found to have no source anywhere. */
   isUnsourced(trackId) {
     return this._unsourced.has(String(trackId || ""));
@@ -1973,7 +1991,7 @@ class Player {
       if (error?.status === 409) {
         this._markUnsourced(track);
         if (this._chosenId !== String(track?.id || "") && !this._room) {
-          toast(`Skipped \u201c${track?.title || "a song"}\u201d \u2014 no source to play it from`);
+          this._saySkipped(track);
           if (track?.radioSource && this._dropFromQueue(this._index)) {
             if (this._index < this.queue.length) this._load(this._index, { autoplay: true });
             else this._giveUp();

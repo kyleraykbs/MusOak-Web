@@ -42,7 +42,12 @@ test("the notices name the sources left out and the artist fallback", () => {
   assert.equal(excludedNotice([]), null);
   assert.equal(
     excludedNotice([{ provider: "listenbrainz", error: "ListenBrainz has no listening data around DWLLRS yet" }]),
-    "Couldn't include ListenBrainz (ListenBrainz has no listening data around DWLLRS yet) in this radio."
+    "ListenBrainz couldn\u2019t find songs for this radio, so it\u2019s built from the rest."
+  );
+  // Several sources, one notice, in plain words.
+  assert.equal(
+    excludedNotice([{ provider: "deezer", error: "x" }, { provider: "listenbrainz", error: "y" }, { provider: "ytmusic" }]),
+    "Deezer, ListenBrainz and YouTube Music couldn\u2019t find songs for this radio, so it\u2019s built from the rest."
   );
   assert.equal(artistNotice([{ kind: "artist", message: "Picked from the artist." }]), "Picked from the artist.");
   assert.equal(artistNotice([{ kind: "other", message: "x" }]), null);

@@ -62,11 +62,25 @@ function failedIntro(failed, reason, names) {
     : `${who} couldn't build a radio from this song${why}, and there is no other source to try.`;
 }
 
-/** The notice for a station some sources could not take part in, or null. */
+/** Names in a sentence: "A", "A and B", "A, B and C". */
+export function inWords(names = []) {
+  const list = names.filter(Boolean);
+  if (list.length <= 1) return list[0] || "";
+  return `${list.slice(0, -1).join(", ")} and ${list[list.length - 1]}`;
+}
+
+/** The one notice for a station some sources could not take part in, or
+ *  null: which ones, plainly. Why is for whoever hovers (`excludedDetail`). */
 export function excludedNotice(problems = []) {
-  const lines = (problems || []).filter((p) => p?.provider)
-    .map((p) => `${radioSourceLabel(p.provider)}${p.error ? ` (${p.error})` : ""}`);
-  return lines.length ? `Couldn't include ${lines.join(" or ")} in this radio.` : null;
+  const names = [...new Set((problems || []).filter((p) => p?.provider).map((p) => radioSourceLabel(p.provider)))];
+  if (!names.length) return null;
+  return `${inWords(names)} couldn\u2019t find songs for this radio, so it\u2019s built from the rest.`;
+}
+
+/** Why each source could not take part, a line each. */
+export function excludedDetail(problems = []) {
+  return (problems || []).filter((p) => p?.provider && p.error)
+    .map((p) => `${radioSourceLabel(p.provider)}: ${p.error}`).join("\n");
 }
 
 /** The notice for a station a source built from the artist rather than the

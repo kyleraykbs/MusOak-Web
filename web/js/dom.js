@@ -478,10 +478,21 @@ function dropNotice(node) {
 
 /** A short toast, for things that went right and need no answer. Several at
  *  once stack rather than cover one another. */
-export function toast(message) {
-  const node = h("div", { class: "toast", text: message });
+export function toast(message, ms = TOAST_MS) {
+  const node = h("div", { class: "toast timed" }, h("span", { text: message }), timerBar(ms));
   addNotice(node);
-  setTimeout(() => dropNotice(node), 2600);
+  setTimeout(() => dropNotice(node), ms);
+}
+
+/** How long a toast stays. */
+const TOAST_MS = 2600;
+
+/** The golden line along the bottom edge of a notice that closes itself,
+ *  filling as its time runs out. */
+function timerBar(ms) {
+  const bar = h("span", { class: "notice-timer", "aria-hidden": "true" });
+  bar.style.setProperty("--timer-ms", `${Math.max(0, Number(ms) || 0)}ms`);
+  return bar;
 }
 
 /**
@@ -490,7 +501,7 @@ export function toast(message) {
  * the listener has seen it (with a Dismiss button). Answers the handles to
  * change its words, fill its bar and take it down.
  */
-export function notice(message, { dismissable = false, progress = false } = {}) {
+export function notice(message, { dismissable = false, progress = false, timeoutMs = 0 } = {}) {
   const text = h("span", { class: "grow", text: String(message || "") });
   const detail = h("div", { class: "notice-detail" });
   const fill = progress ? h("div", { class: "notice-progress-fill" }) : null;
@@ -502,8 +513,13 @@ export function notice(message, { dismissable = false, progress = false } = {}) 
       text,
       dismissable ? h("button", { class: "btn flat small", text: "Dismiss", onclick: close }) : null),
     detail,
-    fill ? h("div", { class: "notice-progress" }, fill) : null
+    fill ? h("div", { class: "notice-progress" }, fill) : null,
+    timeoutMs > 0 ? timerBar(timeoutMs) : null
   );
+  if (timeoutMs > 0) {
+    node.classList.add("timed");
+    setTimeout(close, timeoutMs);
+  }
   addNotice(node);
   return {
     set(words) { text.textContent = String(words || ""); },
@@ -513,6 +529,7 @@ export function notice(message, { dismissable = false, progress = false } = {}) 
       if (fill) fill.style.width = `${Math.round(Math.min(1, Math.max(0, Number(fraction) || 0)) * 100)}%`;
     },
     close,
+    node,
     get open() { return node.isConnected; },
   };
 }

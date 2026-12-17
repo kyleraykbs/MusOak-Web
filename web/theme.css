@@ -2288,3 +2288,17 @@ input[type="range"].radio-share-range::-webkit-slider-runnable-track {
   color: var(--tag-colour, var(--fg3));
   background: color-mix(in srgb, var(--tag-colour, var(--bg2)) 18%, transparent);
 }
+
+/* A notice that closes itself has a golden line along its bottom edge,
+   filling as its time runs out. */
+.toast.timed { position: relative; overflow: hidden; }
+.notice-timer {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 3px;
+  width: 0;
+  background: var(--yellow);
+  animation: notice-timer var(--timer-ms, 3s) linear forwards;
+}
+@keyframes notice-timer { from { width: 0; } to { width: 100%; } }

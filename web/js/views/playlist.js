@@ -22,7 +22,7 @@ import {
   notice,
   loadingState, artworkImage, skeletonRows,
 } from "../dom.js";
-import { artistNotice, askRadioSources, excludedNotice, loadRadioPrefs, mixStations, radioProviders, radioShare, radioSourceLabel, RADIO_ASK, saveRadioPrefs } from "../radio-sources.js";
+import { artistNotice, askRadioSources, excludedDetail, excludedNotice, loadRadioPrefs, mixStations, radioProviders, radioShare, radioSourceLabel, RADIO_ASK, saveRadioPrefs } from "../radio-sources.js";
 import { banner, currentClient, navigate, refreshCurrent, registerView, requireLogin, serverAnswered, openFavoriteDialog, favoriteRating, inBrowser } from "../app.js";
 import { isSignedIn, state } from "../state.js";
 import { currentRoom } from "../rooms-state.js";
@@ -307,6 +307,9 @@ async function startRadio(track, retry = { failed: [], reason: "" }) {
   sayHowTheStationWasBuilt(station);
 }
 
+/** How long the notice of sources left out of a radio stays. */
+const EXCLUDED_NOTICE_MS = 45000;
+
 /** What the building notice says: how many of the sources have answered. */
 function radioProgressText(done, total) {
   return `Building radio \u2014 ${done}/${total} radios built`;
@@ -329,8 +332,8 @@ function failureReason(error, providers = []) {
 function sayHowTheStationWasBuilt(station) {
   const excluded = excludedNotice(station?.providerErrors);
   if (excluded) {
-    const said = notice(excluded, { dismissable: true });
-    setTimeout(() => said.close(), 8000);
+    // One notice for every source left out, there long enough to be read.
+    notice(excluded, { dismissable: true, timeoutMs: EXCLUDED_NOTICE_MS }).node?.setAttribute?.("title", excludedDetail(station?.providerErrors));
   }
   const artist = artistNotice(station?.providerNotes);
   if (!artist) return;
