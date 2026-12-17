@@ -2339,3 +2339,7 @@ input[type="range"].radio-share-range::-webkit-slider-runnable-track {
   box-shadow: inset 0 0 0 1px var(--blue-dim);
   border-radius: var(--radius-small);
 }
+
+/* The bar's cover slot takes no part in the layout: the image in it is placed
+   as the cover always was. */
+.art-slot { display: contents; }

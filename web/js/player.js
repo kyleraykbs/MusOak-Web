@@ -17,7 +17,7 @@ import {
   banner, currentClient, emit, navigate, on, requireLogin, toggleFavorite,
 } from "./app.js";
 import { ServerError } from "./client.js";
-import { h, mount, dialog, icon, iconButton, fmtBytes, artworkImage, toast } from "./dom.js";
+import { h, mount, dialog, icon, iconButton, fmtBytes, artworkImage, artworkFallback, toast } from "./dom.js";
 import { lyricsPanel } from "./views/lyrics.js";
 import { session, state, updateSession, preloadAhead, crossfadeMs, fadeOutMs } from "./state.js";
 import { unlockAudio, route, gainOf, ownSource, setGain, rampGain, fadeCurve, MAX_LIFT } from "./audio-graph.js";
@@ -1640,11 +1640,7 @@ class Player {
       // The bar draws 52px of cover: ask for its own copy rather than the
       // original, which can be a megabyte of phone photo.
       const art = track.artworkUrl && client ? client.artworkUrl(track.artworkUrl, "", 112) : "";
-      const currentArt = bar.cover.getAttribute("src") || "";
-      if (currentArt !== art) {
-        if (art) bar.cover.src = art;
-        else bar.cover.removeAttribute("src");
-      }
+      this._setBarCover(art);
       this._syncMediaMetadata(track);
     } else {
       setText(bar.title, "Nothing playing");
@@ -1653,7 +1649,7 @@ class Player {
       setText(bar.status, this._error);
       bar.status.style.display = this._error ? "" : "none";
       bar.status.style.color = this._error ? "var(--red)" : "";
-      if (bar.cover.getAttribute("src")) bar.cover.removeAttribute("src");
+      this._setBarCover("");
       this._syncMediaMetadata(null);
     }
 
@@ -3918,6 +3914,26 @@ class Player {
     this._crossOut(remaining, outMs, fadeMs);
   }
 
+  /** Put a song's cover in the bar: a fresh image in the cover's slot, or the
+   *  placeholder when there is none. A cover arriving while the card is
+   *  fading in rises with the rest of it. */
+  _setBarCover(art) {
+    const bar = this._bar;
+    if (!bar || bar.coverArt === art) return;
+    bar.coverArt = art;
+    const next = (art && artworkImage(art, { className: "art", eager: true })) || artworkFallback("art", "");
+    bar.coverSlot.replaceChildren(next);
+    bar.cover = next;
+    const rise = this._cardRise;
+    if (rise && Date.now() < rise.until) {
+      try {
+        next.animate?.([{ opacity: 0 }, { opacity: 1 }], { duration: Math.max(150, rise.until - Date.now()), easing: "ease-out" });
+      } catch {
+        /* for the eye only */
+      }
+    }
+  }
+
   /**
    * Fade the bar's song card into the next one's: a copy of the card as it is
    * now laid over it fades out (after `delayMs`, over `outMs`), while the card
@@ -3952,6 +3968,8 @@ class Player {
     });
     setTimeout(() => ghost.remove(), Math.max(0, Number(delayMs) || 0) + out + 100);
     const rise = Math.max(150, Number(inMs) || 0);
+    // A cover that comes in during the rise (the next song's) rises too.
+    this._cardRise = { until: Date.now() + Math.max(0, Number(delayMs) || 0) + rise };
     for (const part of parts) {
       part.animate?.([{ opacity: 0 }, { opacity: 1 }], {
         duration: rise, delay: Math.max(0, Number(delayMs) || 0), fill: "backwards", easing: "ease-out",
@@ -4292,7 +4310,12 @@ class Player {
   }
 
   _buildBar() {
-    const cover = artworkImage("about:blank", { className: "art", eager: true });
+    // The cover has a slot of its own and a fresh image for each song: the
+    // artwork helper swaps an image that will not load for a placeholder, and
+    // one long-lived image meant the bar kept drawing into the one it had
+    // swapped out - a single cover that failed left the note there for good.
+    const cover = artworkFallback("art", "");
+    const coverSlot = h("span", { class: "art-slot" }, cover);
     const title = h("div", { class: "title", text: "Nothing playing" });
     // The artist line hugs its text, so the pill lands directly after the
     // artist name - which, the name being short, usually puts it under the song
@@ -4387,7 +4410,7 @@ class Player {
     // The favourite sits next to the queue it belongs with, rather than beside
     // the song's text.
     const root = h("div", { class: "player-bar" },
-      cover, text, shuffle, controls, timeline, sound, room, listen, star, queue);
+      coverSlot, text, shuffle, controls, timeline, sound, room, listen, star, queue);
 
     // The bar's own download line follows the page's transfers, so it hears the
     // same reports the queue's marks do. Once: a bar can be rebuilt (a page that
@@ -4398,7 +4421,7 @@ class Player {
     }
     this._bar = {
       words,
-      root, cover, text, title, subtitle, load, loadFill, status, pill, star, shuffle,
+      root, cover, coverSlot, coverArt: "", text, title, subtitle, load, loadFill, status, pill, star, shuffle,
       previous, play, next, position, volume, mute, room, listen, queue,
     };
   }

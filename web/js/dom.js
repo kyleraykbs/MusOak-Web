@@ -205,7 +205,7 @@ function attemptedUrl(src, attempt) {
   return `${src}${src.includes("?") ? "&" : "?"}r=${attempt}`;
 }
 
-function artworkFallback(className, alt) {
+export function artworkFallback(className, alt) {
   return h("span", { class: `${className} art-fallback`, role: alt ? "img" : null, "aria-label": alt || "Artwork unavailable" }, icon("note", 18));
 }
 
