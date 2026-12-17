@@ -3882,6 +3882,13 @@ class Player {
     };
     const entry = { timer: setTimeout(done, ms + 250), done };
     this._fadingOut.set(old, entry);
+    // The bar's card fades with the sound: the song ending's card out over
+    // its last seconds, the next one's in over its rise.
+    try {
+      this._crossfadeCard(ms - out, out, inMs === undefined ? out : Math.max(0, Number(inMs) || 0));
+    } catch {
+      /* the card's fade is for the eye: the sound's goes on regardless */
+    }
     this.audio = null;
     this._fadeInMs = inMs === undefined ? out : Math.max(0, Number(inMs) || 0);
   }
@@ -3909,6 +3916,47 @@ class Player {
     if (remaining < MIN_CROSSFADE_MS || remaining > outMs + ROOM_FADE_SLACK_MS) return;
     this._reportListen("");
     this._crossOut(remaining, outMs, fadeMs);
+  }
+
+  /**
+   * Fade the bar's song card into the next one's: a copy of the card as it is
+   * now laid over it fades out (after `delayMs`, over `outMs`), while the card
+   * itself - about to show the next song - fades in over `inMs`.
+   */
+  _crossfadeCard(delayMs, outMs, inMs) {
+    const bar = this._bar;
+    if (!bar?.root?.isConnected || typeof document === "undefined") return;
+    const parts = [bar.cover, bar.text].filter(Boolean);
+    const rootBox = bar.root.getBoundingClientRect?.();
+    if (!rootBox || !parts.length) return;
+    bar.root.querySelectorAll(".player-card-ghost").forEach((ghost) => ghost.remove());
+    const ghost = h("div", { class: "player-card-ghost", "aria-hidden": "true" });
+    for (const part of parts) {
+      const box = part.getBoundingClientRect();
+      const copy = part.cloneNode(true);
+      copy.removeAttribute?.("id");
+      Object.assign(copy.style, {
+        position: "absolute",
+        left: `${box.left - rootBox.left}px`,
+        top: `${box.top - rootBox.top}px`,
+        width: `${box.width}px`,
+        height: `${box.height}px`,
+        margin: "0",
+      });
+      ghost.append(copy);
+    }
+    bar.root.append(ghost);
+    const out = Math.max(150, Number(outMs) || 0);
+    ghost.animate?.([{ opacity: 1 }, { opacity: 1, offset: 0 }, { opacity: 0 }], {
+      duration: out, delay: Math.max(0, Number(delayMs) || 0), fill: "forwards", easing: "ease-in",
+    });
+    setTimeout(() => ghost.remove(), Math.max(0, Number(delayMs) || 0) + out + 100);
+    const rise = Math.max(150, Number(inMs) || 0);
+    for (const part of parts) {
+      part.animate?.([{ opacity: 0 }, { opacity: 1 }], {
+        duration: rise, delay: Math.max(0, Number(delayMs) || 0), fill: "backwards", easing: "ease-out",
+      });
+    }
   }
 
   /** Stop every fade: a pause, a seek or a stop is about the song in hand,
@@ -4350,7 +4398,7 @@ class Player {
     }
     this._bar = {
       words,
-      root, cover, title, subtitle, load, loadFill, status, pill, star, shuffle,
+      root, cover, text, title, subtitle, load, loadFill, status, pill, star, shuffle,
       previous, play, next, position, volume, mute, room, listen, queue,
     };
   }

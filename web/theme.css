@@ -2302,3 +2302,8 @@ input[type="range"].radio-share-range::-webkit-slider-runnable-track {
   animation: notice-timer var(--timer-ms, 3s) linear forwards;
 }
 @keyframes notice-timer { from { width: 0; } to { width: 100%; } }
+
+/* The card of the song ending, laid over the bar's card while the two fade
+   into each other; it takes no clicks and no space. */
+.player-bar { position: relative; }
+.player-card-ghost { position: absolute; inset: 0; pointer-events: none; z-index: 1; }
