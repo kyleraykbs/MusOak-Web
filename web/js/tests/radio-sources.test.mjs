@@ -54,43 +54,35 @@ test("the notices name the sources left out and the artist fallback", () => {
 });
 
 
-test("each source brings its share, kept in balance when one comes up short", () => {
-  // Kyle's examples: 80% and 40% of 100 each are 80 and 40.
-  assert.deepEqual(radioCounts([0.8, 0.4], [100, 100], 100, 50), [80, 40]);
-  // The 80% source gave only 30: the 40% one comes down to keep 2:1.
-  assert.deepEqual(radioCounts([0.8, 0.4], [30, 100], 100, 15), [30, 15]);
-  // ...unless that falls under the radio's length: then the longer source
-  // fills it up to it.
-  assert.deepEqual(radioCounts([0.8, 0.4], [30, 100], 100, 50), [30, 20]);
-  // A balance that would leave a radio under the chosen length is filled
-  // back up, in proportion.
-  const small = radioCounts([1, 1], [2, 100], 50, 15);
-  assert.equal(small[0], 2);
-  assert.equal(small[0] + small[1], 15);
+test("a radio is as long as asked, split by the shares, kept in balance when one comes up short", () => {
+  // 100%, 75% and 30% of a 50-song radio.
+  const counts = radioCounts([1, 0.75, 0.3], [100, 100, 100], 50);
+  assert.equal(counts.reduce((a, b) => a + b, 0), 50, "the radio's own length, not 205");
+  assert.ok(counts[0] > counts[1] && counts[1] > counts[2], `shares kept: ${counts}`);
+  // A source that gave little: the others come down with it, then the radio
+  // is filled back up to its length from them.
+  const short = radioCounts([0.8, 0.4], [3, 100], 30);
+  assert.equal(short[0], 3);
+  assert.equal(short[0] + short[1], 30);
+  // Not enough songs between them: as many as there are.
+  assert.deepEqual(radioCounts([1, 1], [5, 5], 50), [5, 5]);
   // A source at 0% brings none.
-  assert.deepEqual(radioCounts([1, 0], [50, 50], 50, 15), [50, 0]);
+  assert.deepEqual(radioCounts([1, 0], [50, 50], 20), [20, 0]);
 });
 
-test("the mix deals sources out without runs while another has songs left", () => {
+test("each source is spread evenly along the radio, not in clumps", () => {
   const track = (id) => ({ id, title: id });
-  const a = { station: { tracks: ["a1", "a2", "a3", "a4", "shared"].map(track) }, share: 1 };
-  const b = { station: { tracks: ["b1", "shared", "b2"].map(track) }, share: 1 };
-  const mixed = mixStations([a, b], Math.random, 5).map((t) => t.id);
-  assert.equal(new Set(mixed).size, mixed.length, "a song both found counts once");
-  assert.equal(mixed.length, 7, "eight songs, one of them found by both");
-  // a brings 5 and b 2 (its "shared" is a's): a, b, a, b, a, a, a at best,
-  // so two repeats are unavoidable and any more would be a run it chose.
-  const counts = { a: mixed.filter((id) => id[0] === "a" || id === "shared").length };
-  counts.b = mixed.length - counts.a;
-  const unavoidable = Math.max(0, Math.abs(counts.a - counts.b) - 1);
+  const a = { station: { tracks: Array.from({ length: 30 }, (_, i) => track(`a${i}`)) }, share: 1 };
+  const b = { station: { tracks: Array.from({ length: 30 }, (_, i) => track(`b${i}`)) }, share: 1 };
+  const c = { station: { tracks: Array.from({ length: 30 }, (_, i) => track(`c${i}`)) }, share: 0.5 };
   for (let attempt = 0; attempt < 20; attempt += 1) {
-    const again = mixStations([a, b], Math.random, 5).map((t) => t.id);
-    let runs = 0;
-    for (let i = 1; i < again.length; i += 1) {
-      const from = (id) => (id[0] === "b" ? "b" : "a");
-      if (from(again[i]) === from(again[i - 1])) runs += 1;
+    const mixed = mixStations([a, b, c], Math.random, 25).map((t) => t.id[0]);
+    assert.equal(mixed.length, 25);
+    // In every stretch of ten, each source turns up.
+    for (let at = 0; at + 10 <= mixed.length; at += 1) {
+      const stretch = new Set(mixed.slice(at, at + 10));
+      assert.equal(stretch.size, 3, `a clump: ${mixed.join("")}`);
     }
-    assert.ok(runs <= unavoidable, `more songs in a row from one source than needed: ${again}`);
   }
 });
 
@@ -100,7 +92,7 @@ test("sliders start where the sources are good", () => {
     state.radioShare = {};
     assert.equal(radioShare("deezer"), 100);
     assert.equal(radioShare("listenbrainz"), 75);
-    assert.equal(radioShare("ytmusic"), 30);
+    assert.equal(radioShare("ytmusic"), 20);
     state.radioShare = { ytmusic: 50 };
     assert.equal(radioShare("ytmusic"), 50, "the account's own choice wins");
   } finally {

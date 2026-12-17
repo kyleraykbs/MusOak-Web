@@ -22,7 +22,7 @@ import {
   notice,
   loadingState, artworkImage, skeletonRows,
 } from "../dom.js";
-import { artistNotice, askRadioSources, excludedDetail, excludedNotice, loadRadioPrefs, mixStations, radioProviders, radioShare, radioSourceLabel, RADIO_ASK, saveRadioPrefs } from "../radio-sources.js";
+import { artistNotice, askRadioSources, excludedDetail, excludedNotice, loadRadioPrefs, mixStations, radioMin, radioProviders, radioShare, radioSourceLabel, RADIO_ASK, saveRadioPrefs } from "../radio-sources.js";
 import { banner, currentClient, navigate, refreshCurrent, registerView, requireLogin, serverAnswered, openFavoriteDialog, favoriteRating, inBrowser } from "../app.js";
 import { isSignedIn, state } from "../state.js";
 import { currentRoom } from "../rooms-state.js";
@@ -290,7 +290,7 @@ async function startRadio(track, retry = { failed: [], reason: "" }) {
         ...answer.station,
         tracks: (answer.station.tracks || []).map((song) => (answer.name ? { ...song, radioSource: answer.name } : song)),
       },
-    })), Math.random, RADIO_ASK, { seedArtist: (track.artists || [])[0] || track.artist || "" }),
+    })), Math.random, radioMin(), { seedArtist: (track.artists || [])[0] || track.artist || "" }),
     providerErrors: problems.filter((problem) => problem.provider),
     providerNotes: built.flatMap((answer) => answer.station.providerNotes || []),
   };

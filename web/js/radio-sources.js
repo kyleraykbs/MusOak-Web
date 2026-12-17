@@ -112,7 +112,7 @@ export function setRadioMin(value) {
 
 /** Where each source's slider starts: Deezer's picks are the best of the
  *  three, ListenBrainz's close behind, YouTube Music's well behind. */
-const DEFAULT_SHARES = { deezer: 100, listenbrainz: 75, ytmusic: 30 };
+const DEFAULT_SHARES = { deezer: 100, listenbrainz: 75, ytmusic: 20 };
 
 /** A source's share of a radio, 0-100, as this account last set it. */
 export function radioShare(name) {
@@ -158,34 +158,36 @@ export function setRadioShare(name, value) {
 }
 
 /**
- * How many songs to take from each source: `wanted` is each one's slider share
- * (0-1) of the `ask` it was asked for, `got` how many it gave.
+ * How many songs to take from each source for a radio `length` songs long:
+ * `wanted` is each one's slider share (0-1), `got` how many it gave.
  *
- * Every source given what it was asked for brings exactly its share - 80% and
- * 40% of 100 are 80 and 40. A source that came up short scales them all down
- * by the same factor, so the ratio holds: 80% from a source that gave only 30
- * (it can bring 30 of the 80 wanted) takes the 40% one to 15, not 40, and the
- * long list does not drown the short one. A mix that balance would cut under
- * the floor is filled back up from the sources with songs left, in proportion
- * to their shares.
+ * The length is split by the shares - 100%, 75% and 30% of 50 songs are about
+ * 24, 18 and 7. A source that came up short scales the others down by the
+ * same factor, so the ratio holds and the long lists do not drown the short
+ * one; and then the radio is filled back up to its length from the sources
+ * with songs left, in proportion to their shares.
  */
-export function radioCounts(wanted = [], got = [], ask = RADIO_ASK, floor = radioMin()) {
-  const ideal = wanted.map((share) => Math.max(0, Number(share) || 0) * ask);
+export function radioCounts(wanted = [], got = [], length = radioMin()) {
+  const shares = wanted.map((share) => Math.max(0, Number(share) || 0));
+  const sum = shares.reduce((a, b) => a + b, 0);
+  const have = got.map((n) => Math.max(0, Number(n) || 0));
+  if (!sum) return shares.map(() => 0);
+  const ideal = shares.map((share) => (share / sum) * length);
   let scale = 1;
   ideal.forEach((want, i) => {
-    if (want > 0) scale = Math.min(scale, (Number(got[i]) || 0) / want);
+    if (want > 0) scale = Math.min(scale, have[i] / want);
   });
-  const counts = ideal.map((want, i) => Math.min(Number(got[i]) || 0, Math.floor(want * scale + 1e-9)));
-  const available = got.reduce((sum, n, i) => sum + (ideal[i] > 0 ? Number(n) || 0 : 0), 0);
+  const counts = ideal.map((want, i) => Math.min(have[i], Math.floor(want * scale + 1e-9)));
+  const available = have.reduce((total, n, i) => total + (shares[i] > 0 ? n : 0), 0);
+  const target = Math.min(length, available);
   let total = counts.reduce((a, b) => a + b, 0);
-  const target = Math.min(floor, available);
   while (total < target) {
-    // The next song from the source furthest under its share of the room left.
+    // The next song from the source furthest under its share.
     let best = -1;
     let bestGap = -Infinity;
-    ideal.forEach((want, i) => {
-      if (want <= 0 || counts[i] >= (Number(got[i]) || 0)) return;
-      const gap = want / (counts[i] + 1);
+    shares.forEach((share, i) => {
+      if (share <= 0 || counts[i] >= have[i]) return;
+      const gap = share / (counts[i] + 1);
       if (gap > bestGap) {
         bestGap = gap;
         best = i;
@@ -262,17 +264,18 @@ export function spreadSeedArtist(mixed = [], seedArtist = "") {
 /**
  * One radio out of each source's own: each brings the count `radioCounts`
  * gives it, from the top of its list (its best guesses first), and a song two
- * sources both found counts once. Then they are dealt out at random - each
- * next song from a source picked in proportion to how many it has left, and
- * never the source of the song before while another has songs left - so the
- * mix is random without long runs from one source. `parts` are
- * `{ station, share }`, share 0-1.
+ * sources both found counts once. Then each source's songs are spread evenly
+ * along the whole radio - a source with a third of it has a song about every
+ * third place - with a little jitter so it is not a pattern, and each
+ * source's own songs in a random order. Even, so no source comes in clumps.
+ * `parts` are `{ station, share }`, share 0-1.
  */
-export function mixStations(parts = [], random = Math.random, ask = RADIO_ASK, { seedArtist = "" } = {}) {
+export function mixStations(parts = [], random = Math.random, length = radioMin(), { seedArtist = "" } = {}) {
   const lists = parts.map((part) => fewerOfTheSeedArtist([...(part?.station?.tracks || [])], seedArtist));
-  const counts = radioCounts(parts.map((part) => part?.share ?? 1), lists.map((list) => list.length), ask);
+  const counts = radioCounts(parts.map((part) => part?.share ?? 1), lists.map((list) => list.length), length);
   const seen = new Set();
-  const piles = lists.map((list, i) => {
+  const placed = [];
+  lists.forEach((list, i) => {
     const pile = [];
     for (const track of list) {
       if (pile.length >= counts[i]) break;
@@ -281,40 +284,20 @@ export function mixStations(parts = [], random = Math.random, ask = RADIO_ASK, {
       seen.add(id);
       pile.push(track);
     }
-    // Each source's own songs in a random order too.
     for (let k = pile.length - 1; k > 0; k -= 1) {
       const j = Math.floor(random() * (k + 1));
       [pile[k], pile[j]] = [pile[j], pile[k]];
     }
-    return pile;
+    // Its k-th song at (k + 0.5) / n of the way along, nudged by up to a
+    // third of its spacing either way.
+    const offset = random();
+    pile.forEach((track, k) => {
+      const at = (k + 0.5 + (random() - 0.5) * 0.66) / pile.length;
+      placed.push({ track, at, tie: i + offset });
+    });
   });
-  const mixed = [];
-  let last = -1;
-  for (;;) {
-    const open = piles.map((pile, i) => (pile.length ? i : -1)).filter((i) => i >= 0);
-    if (!open.length) break;
-    const others = open.filter((i) => i !== last);
-    const choice = others.length ? others : open;
-    const left = open.reduce((sum, i) => sum + piles[i].length, 0);
-    // A source with more songs left than all the others together has to go
-    // whenever it may, or it ends in a run longer than it needs to be.
-    const crowded = choice.find((i) => piles[i].length > left - piles[i].length);
-    const total = choice.reduce((sum, i) => sum + piles[i].length, 0);
-    let pick = random() * total;
-    let at = crowded ?? choice[choice.length - 1];
-    if (crowded === undefined) {
-      for (const i of choice) {
-        pick -= piles[i].length;
-        if (pick < 0) {
-          at = i;
-          break;
-        }
-      }
-    }
-    mixed.push(piles[at].shift());
-    last = at;
-  }
-  return spreadSeedArtist(mixed, seedArtist);
+  placed.sort((a, b) => a.at - b.at || a.tie - b.tie);
+  return spreadSeedArtist(placed.map((entry) => entry.track), seedArtist);
 }
 
 /** Remember the choice: which of `names` were left unticked. A source that is
@@ -425,7 +408,7 @@ export function askRadioSources(names = [], seedTitle = "", { failed = [], reaso
         ...boxes,
         h("div", { class: "radio-ratio" }, h("span", { class: "radio-ratio-label", text: "Mix" }), bar),
         h("label", { class: "radio-min" },
-          h("span", { text: "Radio length: at least" }),
+          h("span", { text: "Radio length:" }),
           h("input", {
             class: "input radio-min-input",
             type: "number",
