@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import { state } from "../state.js";
-import { artistNotice, chosenRadioSources, excludedNotice, mixStations, radioCounts, radioProviders, radioShare, rememberRadioSources, radioSourceLabel } from "../radio-sources.js";
+import { artistNotice, chosenRadioSources, excludedNotice, fewerOfTheSeedArtist, mixStations, radioCounts, radioProviders, radioShare, rememberRadioSources, radioSourceLabel } from "../radio-sources.js";
 
 test("only the providers that build stations are offered", () => {
   const answer = {
@@ -96,5 +96,22 @@ test("sliders start where the sources are good", () => {
     assert.equal(radioShare("ytmusic"), 50, "the account's own choice wins");
   } finally {
     state.radioShare = saved;
+  }
+});
+
+test("a few of the seed's artist are fine, a catalogue is not, and they are spread out", () => {
+  const song = (id, artist) => ({ id, title: id, artists: [artist] });
+  const list = [
+    ...["d1", "d2", "d3", "d4", "d5", "d6", "d7", "d8"].map((id) => song(id, "DWLLRS")),
+    ...["o1", "o2", "o3", "o4", "o5", "o6", "o7", "o8", "o9", "o10", "o11", "o12"].map((id) => song(id, "Other")),
+  ];
+  const kept = fewerOfTheSeedArtist(list, "dwllrs");
+  assert.equal(kept.filter((t) => t.artists[0] === "DWLLRS").length, 7, "about a third of twenty");
+  assert.deepEqual(fewerOfTheSeedArtist(list, ""), list, "no seed artist, nothing changes");
+
+  const mix = mixStations([{ station: { tracks: list }, share: 1 }], () => 0.5, 20, { seedArtist: "DWLLRS" });
+  const places = mix.map((t, i) => (t.artists[0] === "DWLLRS" ? i : -1)).filter((i) => i >= 0);
+  for (let i = 1; i < places.length; i += 1) {
+    assert.ok(places[i] - places[i - 1] >= 2, `two of the seed's artist back to back: ${places}`);
   }
 });

@@ -154,6 +154,67 @@ export function radioCounts(wanted = [], got = [], ask = RADIO_ASK, floor = RADI
   return counts;
 }
 
+/** The most of a source's picks that may be by the seed's own artist: a few
+ *  are welcome, a catalogue is not. */
+const SEED_ARTIST_SHARE = 0.35;
+
+/** Whether a song credits this artist. */
+function byArtist(track, artist) {
+  const want = String(artist || "").trim().toLowerCase();
+  if (!want) return false;
+  const credits = Array.isArray(track?.artists) ? track.artists : [track?.artist];
+  return credits.some((name) => String(name || "").trim().toLowerCase() === want);
+}
+
+/**
+ * A source's list with the seed's own artist held to about a third of it (two
+ * at least), the songs by other artists first in its order. A few of the
+ * artist's songs are welcome; a source that answers with the whole catalogue
+ * (ListenBrainz did, for DWLLRS) would otherwise be a playlist of one artist.
+ * Where they land in the radio is `spreadSeedArtist`'s.
+ */
+export function fewerOfTheSeedArtist(list = [], seedArtist = "") {
+  if (!seedArtist) return list;
+  const theirs = list.filter((track) => byArtist(track, seedArtist));
+  if (!theirs.length) return list;
+  const others = list.filter((track) => !byArtist(track, seedArtist));
+  const keep = Math.max(2, Math.floor((others.length + theirs.length) * SEED_ARTIST_SHARE));
+  // Theirs spread through the others, a few at a time, rather than all last.
+  const kept = theirs.slice(0, keep);
+  const out = [];
+  const every = Math.max(1, Math.floor(others.length / (kept.length + 1)));
+  let k = 0;
+  others.forEach((track, i) => {
+    out.push(track);
+    if ((i + 1) % every === 0 && k < kept.length) out.push(kept[k++]);
+  });
+  while (k < kept.length) out.push(kept[k++]);
+  return out;
+}
+
+/**
+ * The seed's artist's songs spread evenly through a radio, as far apart as
+ * they can be, so there are always other artists between them - which is what
+ * makes a few of them fine.
+ */
+export function spreadSeedArtist(mixed = [], seedArtist = "") {
+  if (!seedArtist) return mixed;
+  const theirs = mixed.filter((track) => byArtist(track, seedArtist));
+  if (!theirs.length || theirs.length === mixed.length) return mixed;
+  const others = mixed.filter((track) => !byArtist(track, seedArtist));
+  const total = mixed.length;
+  const at = new Set(theirs.map((_, k) => Math.min(total - 1, Math.floor(((k + 0.5) * total) / theirs.length))));
+  const out = [];
+  let t = 0;
+  let o = 0;
+  for (let i = 0; i < total; i += 1) {
+    if (at.has(i) && t < theirs.length) out.push(theirs[t++]);
+    else if (o < others.length) out.push(others[o++]);
+    else out.push(theirs[t++]);
+  }
+  return out;
+}
+
 /**
  * One radio out of each source's own: each brings the count `radioCounts`
  * gives it, from the top of its list (its best guesses first), and a song two
@@ -163,8 +224,8 @@ export function radioCounts(wanted = [], got = [], ask = RADIO_ASK, floor = RADI
  * mix is random without long runs from one source. `parts` are
  * `{ station, share }`, share 0-1.
  */
-export function mixStations(parts = [], random = Math.random, ask = RADIO_ASK) {
-  const lists = parts.map((part) => [...(part?.station?.tracks || [])]);
+export function mixStations(parts = [], random = Math.random, ask = RADIO_ASK, { seedArtist = "" } = {}) {
+  const lists = parts.map((part) => fewerOfTheSeedArtist([...(part?.station?.tracks || [])], seedArtist));
   const counts = radioCounts(parts.map((part) => part?.share ?? 1), lists.map((list) => list.length), ask);
   const seen = new Set();
   const piles = lists.map((list, i) => {
@@ -209,7 +270,7 @@ export function mixStations(parts = [], random = Math.random, ask = RADIO_ASK) {
     mixed.push(piles[at].shift());
     last = at;
   }
-  return mixed;
+  return spreadSeedArtist(mixed, seedArtist);
 }
 
 /** Remember the choice: which of `names` were left unticked. A source that is

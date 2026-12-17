@@ -290,7 +290,7 @@ async function startRadio(track, retry = { failed: [], reason: "" }) {
         ...answer.station,
         tracks: (answer.station.tracks || []).map((song) => (answer.name ? { ...song, radioSource: answer.name } : song)),
       },
-    }))),
+    })), Math.random, RADIO_ASK, { seedArtist: (track.artists || [])[0] || track.artist || "" }),
     providerErrors: problems.filter((problem) => problem.provider),
     providerNotes: built.flatMap((answer) => answer.station.providerNotes || []),
   };
