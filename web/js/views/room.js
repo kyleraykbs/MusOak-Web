@@ -329,36 +329,47 @@ function autoSkipToggle(room) {
   );
 }
 
-/** How long the room's songs fade into each other: one setting for the room,
- *  so every device and the bot fade together, and the host's to change. */
+/** How the room's songs fade into each other: how long the song ending fades
+ *  out (and so how early the next starts) and how long the next fades in.
+ *  The room's own settings, so every device and the bot fade together, and
+ *  the host's to change. */
 function crossfadePicker(room) {
   const mine = isHost(room);
-  const current = Math.round(Number(room.crossfadeMs || 0) / 1000);
-  const options = [];
-  for (let seconds = 0; seconds <= 12; seconds += 1) {
-    options.push(h("option", {
+  const picker = (label, key, value) => {
+    const current = Math.round(Number(value || 0) / 500) / 2;
+    const options = fadeSteps().map((seconds) => h("option", {
       value: String(seconds * 1000),
       text: seconds === 0 ? "Off" : `${seconds}s`,
       selected: seconds === current,
     }));
-  }
-  return h("label", {
-    class: `row room-policy-toggle${mine ? "" : " disabled"}`,
-    title: mine ? "How long each song fades into the next, for everybody here" : "Only the host can change this",
+    return h("label", { class: "room-fade" },
+      h("span", { text: label }),
+      h("select", {
+        class: "input",
+        disabled: !mine,
+        onchange: (event) => {
+          updateSettings({ [key]: Number(event.currentTarget.value) || 0 }).catch((error) => {
+            report(error);
+            scheduleRedraw();
+          });
+        },
+      }, options));
+  };
+  return h("div", {
+    class: `row room-policy-toggle room-fades${mine ? "" : " disabled"}`,
+    title: mine ? "How the songs fade into each other, for everybody here" : "Only the host can change this",
   },
-    h("span", { text: "Crossfade:" }),
-    h("select", {
-      class: "input",
-      disabled: !mine,
-      onchange: (event) => {
-        const crossfadeMs = Number(event.currentTarget.value) || 0;
-        updateSettings({ crossfadeMs }).catch((error) => {
-          report(error);
-          scheduleRedraw();
-        });
-      },
-    }, options)
+    picker("Fade out", "fadeOutMs", room.fadeOutMs),
+    picker("Fade in", "crossfadeMs", room.crossfadeMs)
   );
+}
+
+/** The fade lengths on offer, in seconds: half-seconds up to 3, whole ones to
+ *  the most allowed. */
+export function fadeSteps() {
+  const steps = [0, 0.5, 1, 1.5, 2, 2.5, 3];
+  for (let seconds = 4; seconds <= 12; seconds += 1) steps.push(seconds);
+  return steps;
 }
 
 /** The room's control policy is the host's to set: say so, and say the way out.

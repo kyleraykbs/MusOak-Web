@@ -2181,3 +2181,66 @@ span.unverified-mark { display: inline-flex; align-items: center; padding-inline
   .place-choices { grid-template-columns: 1fr; }
   .place-divider { width: auto; height: 1px; }
 }
+
+/* ---------- settings ---------- */
+
+/* A settings card is a list of rows: what the setting is and one line on what
+   it does, and its control beside them, the rows ruled off from each other. */
+.settings-card { padding-bottom: 6px; }
+.setting-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 20px;
+  padding: 14px 2px;
+  border-top: 1px solid color-mix(in srgb, var(--fg4) 16%, transparent);
+}
+.settings-card .section-title + .setting-row { border-top: none; padding-top: 6px; }
+.setting-text { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.setting-label { color: var(--fg0); font-weight: 600; }
+.setting-note { color: var(--fg3); font-size: 0.86em; line-height: 1.45; max-width: 52ch; }
+.setting-control { display: flex; justify-content: flex-end; }
+.setting-control select.input { min-width: 92px; }
+.setting-footnote {
+  color: var(--fg4);
+  font-size: 0.82em;
+  padding: 12px 2px 4px;
+  border-top: 1px solid color-mix(in srgb, var(--fg4) 16%, transparent);
+}
+.setting-footnote:empty { display: none; }
+
+/* A switch rather than a box: on and off, at a glance. */
+input[type="checkbox"].switch {
+  appearance: none;
+  width: 38px;
+  height: 22px;
+  border-radius: 999px;
+  background: var(--bg3);
+  position: relative;
+  cursor: pointer;
+  transition: background 0.15s ease;
+  flex: none;
+}
+input[type="checkbox"].switch::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--fg1);
+  transition: transform 0.15s ease;
+}
+input[type="checkbox"].switch:checked { background: var(--aqua-dim); }
+input[type="checkbox"].switch:checked::after { transform: translateX(16px); background: var(--fg0); }
+input[type="checkbox"].switch:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+
+/* The room's two fades, side by side. */
+.room-fades { gap: 16px; flex-wrap: wrap; }
+.room-fade { display: inline-flex; align-items: center; gap: 8px; }
+
+@media (max-width: 520px) {
+  .setting-row { grid-template-columns: 1fr; gap: 10px; }
+  .setting-control { justify-content: flex-start; }
+}

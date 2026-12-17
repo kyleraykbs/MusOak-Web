@@ -13,6 +13,9 @@ let saving = false;
  *  song before it fades out over half that, its last seconds), and the
  *  longest a person may choose. */
 export const DEFAULT_CROSSFADE_MS = 5000;
+/** How long the song ending fades out over when nobody has said otherwise;
+ *  the next song starts as it begins. */
+export const DEFAULT_FADE_OUT_MS = 2500;
 export const MAX_CROSSFADE_MS = 12000;
 
 /** The crossfade as the player uses it: whole milliseconds, 0 (off) to the
@@ -20,6 +23,14 @@ export const MAX_CROSSFADE_MS = 12000;
 export function crossfadeMs() {
   const wanted = Math.floor(Number(state.crossfadeMs));
   if (!Number.isFinite(wanted)) return DEFAULT_CROSSFADE_MS;
+  return Math.min(MAX_CROSSFADE_MS, Math.max(0, wanted));
+}
+
+/** The fade-out as the player uses it: whole milliseconds, 0 (a cut) to the
+ *  most allowed. */
+export function fadeOutMs() {
+  const wanted = Math.floor(Number(state.fadeOutMs));
+  if (!Number.isFinite(wanted)) return DEFAULT_FADE_OUT_MS;
   return Math.min(MAX_CROSSFADE_MS, Math.max(0, wanted));
 }
 
@@ -66,6 +77,9 @@ export const state = {
    *  next when the next is already downloaded; 0 is a cut. Rooms have their
    *  own, which every device in them follows. */
   crossfadeMs: 5000,
+  /** How long, on this device, the song ending fades out over - its last
+   *  seconds - and so how early the next one starts. */
+  fadeOutMs: 2500,
   /** The radio sources this device unticked last time it built a radio. The
    *  ones left out, not the ones kept: a source the server adds later starts
    *  ticked, like every other the first time. */
@@ -245,6 +259,10 @@ export function loadLocal() {
     {
       const fade = Number(stored.crossfadeMs);
       state.crossfadeMs = Number.isFinite(fade) ? Math.min(MAX_CROSSFADE_MS, Math.max(0, Math.floor(fade))) : DEFAULT_CROSSFADE_MS;
+      // A device that chose a crossfade before the fade-out was its own
+      // setting faded out over half of it.
+      const out = Number(stored.fadeOutMs ?? (Number.isFinite(fade) ? fade / 2 : NaN));
+      state.fadeOutMs = Number.isFinite(out) ? Math.min(MAX_CROSSFADE_MS, Math.max(0, Math.floor(out))) : DEFAULT_FADE_OUT_MS;
     }
     state.sessions = stored.sessions && typeof stored.sessions === "object" ? stored.sessions : {};
     state.server = typeof stored.server === "string" ? stored.server : "";
@@ -323,6 +341,7 @@ function writeLocal() {
     preloadAhead: preloadAhead(),
     levelLoudness: state.levelLoudness !== false,
     crossfadeMs: crossfadeMs(),
+    fadeOutMs: fadeOutMs(),
     sessions: state.sessions,
     view: state.view,
     room: state.room,

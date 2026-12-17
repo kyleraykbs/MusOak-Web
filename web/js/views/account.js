@@ -12,7 +12,7 @@ import {
 } from "../dom.js";
 import {
   state, saveLocal, isSignedIn, bumpIcon, iconVersion, userIdOf, preloadAhead, preloadMax, DEFAULT_PRELOAD_AHEAD,
-  crossfadeMs, DEFAULT_CROSSFADE_MS, MAX_CROSSFADE_MS,
+  crossfadeMs, DEFAULT_CROSSFADE_MS, MAX_CROSSFADE_MS, fadeOutMs, DEFAULT_FADE_OUT_MS,
 } from "../state.js";
 import { rejoinRoom } from "../rooms-state.js";
 import { registerView, banner, requireLogin, refreshMe, currentClient, openLogin } from "../app.js";
@@ -174,87 +174,82 @@ function build() {
 /** What this device does, rather than what the account is.
  *
  * It saves itself: there is nothing to review and nothing the server needs to
- * know, since it is about the browser fetching copies for itself - the queue it
- * warms and the playlists it keeps. */
+ * know, since it is about the browser fetching copies for itself and how it
+ * plays them. Each setting is one row: what it is and a line on what it does
+ * on the left, its control on the right.
+ */
 function deviceCard() {
+  const level = h("input", {
+    type: "checkbox",
+    class: "switch",
+    checked: state.levelLoudness !== false,
+    onchange: (event) => {
+      state.levelLoudness = event.target.checked;
+      saveLocal();
+      // Loaded when it is used: the player is the app's, not this page's.
+      import("../player.js").then(({ player }) => player.setLevelLoudness(state.levelLoudness));
+    },
+  });
   return h(
     "div",
-    { class: "card" },
+    { class: "card settings-card" },
     h("div", { class: "section-title", text: "This device" }),
-    h(
-      "div",
-      { class: "list" },
-      h("div", { class: "row account-device-row" }, field("account-preload-ahead", "Songs ahead", preloadStepper())),
-      h("div", {
-        class: "account-device-note",
-        text:
-          "How many songs after the one playing this device downloads ahead of the playhead. " +
-          `It fetches them one at a time, in queue order. ${DEFAULT_PRELOAD_AHEAD} by default, ` +
-          `and your server allows up to ${preloadMax()}.`,
-      }),
-      h(
-        "label",
-        { class: "row account-device-row" },
-        h("input", {
-          type: "checkbox",
-          checked: state.levelLoudness !== false,
-          "aria-describedby": "account-level-note",
-          onchange: (event) => {
-            state.levelLoudness = event.target.checked;
-            saveLocal();
-            // Loaded when it is used: the player is the app's, not this page's.
-            import("../player.js").then(({ player }) => player.setLevelLoudness(state.levelLoudness));
-          },
-        }),
-        h("span", { text: "Even out loudness" })
-      ),
-      h("div", {
-        id: "account-level-note",
-        class: "account-device-note",
-        text:
-          "Songs from different platforms are mastered at very different levels. " +
-          "With this on, every song is brought to one loudness - quiet songs up, loud songs down - " +
-          "so the volume stays where you set it from one song to the next.",
-      }),
-      h("div", { class: "row account-device-row" }, field("account-crossfade", "Crossfade", crossfadeSelect())),
-      h("div", {
-        class: "account-device-note",
-        text:
-          "How long the next song fades in over, when it is already downloaded; the song before it " +
-          "fades out over its last half of that, so its ending is heard. " +
-          `${DEFAULT_CROSSFADE_MS / 1000} seconds by default. In a room the room's own setting is used, ` +
-          "so everybody fades together.",
-      }),
-      lockScreenNote()
-    )
+    settingRow("account-preload-ahead", "Songs ahead",
+      `Downloaded ahead of the one playing, one at a time. ${DEFAULT_PRELOAD_AHEAD} by default; your server allows up to ${preloadMax()}.`,
+      preloadStepper()),
+    settingRow("account-level", "Even out loudness",
+      "Brings every song to one loudness, so the volume stays where you set it from song to song.",
+      level),
+    settingRow("account-fade-out", "Fade out",
+      `How long the end of a song fades out, when the next is downloaded. The next starts as it begins. ${DEFAULT_FADE_OUT_MS / 1000}s by default.`,
+      fadeSelect("fadeOutMs", fadeOutMs(), (ms) => (ms ? `Songs fade out over ${ms / 1000}s` : "Songs play to their end"))),
+    settingRow("account-fade-in", "Fade in",
+      `How long the next song takes to rise. ${DEFAULT_CROSSFADE_MS / 1000}s by default. A room uses its own fades, so everyone fades together.`,
+      fadeSelect("crossfadeMs", crossfadeMs(), (ms) => (ms ? `Songs fade in over ${ms / 1000}s` : "Songs start at full volume"))),
+    lockScreenNote()
   );
 }
 
-/** The crossfade, in whole seconds from off to the most allowed. */
-function crossfadeSelect() {
-  const options = [];
-  for (let seconds = 0; seconds <= MAX_CROSSFADE_MS / 1000; seconds += 1) {
-    options.push(h("option", {
-      value: String(seconds * 1000),
-      text: seconds === 0 ? "Off" : `${seconds} second${seconds === 1 ? "" : "s"}`,
-      selected: Math.round(crossfadeMs() / 1000) === seconds,
-    }));
+/** One setting: its name and what it does, and its control beside them. */
+function settingRow(id, label, description, control) {
+  const input = control.matches?.("input, select, textarea") ? control : control.querySelector?.("input, select, textarea");
+  if (input) {
+    input.id = id;
+    input.setAttribute("aria-describedby", `${id}-note`);
   }
+  return h(
+    "div",
+    { class: "setting-row" },
+    h("div", { class: "setting-text" },
+      h("label", { class: "setting-label", for: id, text: label }),
+      h("div", { class: "setting-note", id: `${id}-note`, text: description })),
+    h("div", { class: "setting-control" }, control)
+  );
+}
+
+/** A fade length, from off to the most allowed. */
+function fadeSelect(key, currentMs, said) {
+  const current = Math.round(Number(currentMs || 0) / 500) / 2;
+  const steps = [0, 0.5, 1, 1.5, 2, 2.5, 3];
+  for (let seconds = 4; seconds <= MAX_CROSSFADE_MS / 1000; seconds += 1) steps.push(seconds);
   return h("select", {
-    id: "account-crossfade",
     class: "input",
     onchange: (event) => {
-      state.crossfadeMs = Number(event.currentTarget.value) || 0;
+      state[key] = Number(event.currentTarget.value) || 0;
       saveLocal();
-      toast(state.crossfadeMs ? `Crossfading ${state.crossfadeMs / 1000}s between songs` : "No crossfade between songs");
+      toast(said(state[key]));
     },
-  }, options);
+  }, steps.map((seconds) => h("option", {
+    value: String(seconds * 1000),
+    text: seconds === 0 ? "Off" : `${seconds} s`,
+    selected: seconds === current,
+  })));
 }
 
 /** Whether this browser lets the player keep the lock screen's card between
  *  songs: the one fact about the phone's card a person cannot see from here. */
 function lockScreenNote() {
-  const note = h("div", { class: "account-device-note", text: "" });
+  const note = h("div", { class: "setting-footnote", text: "" });
   import("../player.js").then(({ player }) => {
     const said = {
       ready: "Lock screen: this browser lets the player keep its card between songs.",

@@ -4433,12 +4433,13 @@ test("only blob and same-origin sources are routed", async () => {
 test("a song near its end crossfades into the next when the next is downloaded", () => {
   const saved = {
     audio: player.audio, queue: player.queue, index: player._index, room: player._room, loading: player._loading,
-    offline: player._offline, jumpTo: player.jumpTo, report: player._reportListen, fade: state.crossfadeMs,
+    offline: player._offline, jumpTo: player.jumpTo, report: player._reportListen, fade: state.crossfadeMs, out: state.fadeOutMs,
     fadeIn: player._fadeInMs, fadingOut: player._fadingOut,
   };
   const jumps = [];
   try {
     state.crossfadeMs = 6000;
+    state.fadeOutMs = 3000;
     player._room = null;
     player._loading = false;
     player.queue = queue("a", "b");
@@ -4461,7 +4462,7 @@ test("a song near its end crossfades into the next when the next is downloaded",
 
     audio.currentTime = 196;
     player._maybeCrossfade(audio);
-    assert.deepEqual(jumps, [], "four seconds left: the song is still heard at full, its fade is the last three");
+    assert.deepEqual(jumps, [], "four seconds left: the song is still heard at full, its fade-out is the last three");
 
     audio.currentTime = 197.5;
     player._maybeCrossfade(audio);
@@ -4476,13 +4477,14 @@ test("a song near its end crossfades into the next when the next is downloaded",
     assert.equal(player._fadingOut.size, 0);
     assert.equal(player._fadeInMs, 0);
 
-    // Off is off.
-    state.crossfadeMs = 0;
+    // No fade-out is no overlap: the song plays to its end.
+    state.fadeOutMs = 0;
     player.audio = audio;
     player._maybeCrossfade(audio);
     assert.deepEqual(jumps, [1]);
   } finally {
     state.crossfadeMs = saved.fade;
+    state.fadeOutMs = saved.out;
     player.audio = saved.audio;
     player.queue = saved.queue;
     player._index = saved.index;

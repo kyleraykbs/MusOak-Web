@@ -19,7 +19,7 @@ import {
 import { ServerError } from "./client.js";
 import { h, mount, dialog, icon, iconButton, fmtBytes, artworkImage } from "./dom.js";
 import { lyricsPanel } from "./views/lyrics.js";
-import { session, state, updateSession, preloadAhead, crossfadeMs } from "./state.js";
+import { session, state, updateSession, preloadAhead, crossfadeMs, fadeOutMs } from "./state.js";
 import { unlockAudio, route, gainOf, ownSource, setGain, rampGain, fadeCurve, MAX_LIFT } from "./audio-graph.js";
 import { openSourcePicker, pickSource, sourceLabel, findSourceDialog } from "./views/sources.js";
 import { withDownloadSlot } from "./offline.js";
@@ -871,7 +871,7 @@ class Player {
     return this._load(index, { startMs: positionMs, autoplay, variantId: String(variantId) });
   }
   /** Play a room item through the normal source resolution and download pipeline. */
-  playRoomTrack(track, { positionMs = 0, autoplay = true, crossfadeMs: fadeMs = 0 } = {}) {
+  playRoomTrack(track, { positionMs = 0, autoplay = true, crossfadeMs: fadeMs = 0, fadeOutMs: outMs = fadeMs / 2 } = {}) {
     if (!track?.id) return Promise.resolve();
     const current = this.current();
     const same = current?.roomItemId && current.roomItemId === track.roomItemId;
@@ -879,7 +879,7 @@ class Player {
     // one: the song playing here fades out over what it has left while the
     // next fades in. Only near the end - a skip in the middle of a song is
     // the room saying "not this", and is a cut.
-    if (!same && fadeMs > 0 && autoplay) this._roomCrossOut(fadeMs);
+    if (!same && (fadeMs > 0 || outMs > 0) && autoplay) this._roomCrossOut(fadeMs, outMs);
     if (same) {
       if (this._loading) this._pendingSeek = Math.max(0, Math.round(Number(positionMs) || 0));
       else {
@@ -2842,6 +2842,9 @@ class Player {
       // The room host is a normal queue player: its own queue advances on the
       // element's end. Followers never advance locally; the host's next sync
       // tells them which song is on, which is a wait the session has to survive.
+      // With no fade-out there was no overlap: the next song still rises
+      // over the fade-in.
+      if (!this._room && !fadeOutMs() && crossfadeMs() > 0) this._fadeInMs = crossfadeMs();
       if (!this._room || this._room.hostPlayback) this.next();
       else this._holdSession();
     });
@@ -3766,14 +3769,22 @@ class Player {
     const entry = { timer: setTimeout(done, ms + 250), done };
     this._fadingOut.set(old, entry);
     this.audio = null;
-    this._fadeInMs = Math.max(0, Number(inMs) || 0) || out;
+    this._fadeInMs = inMs === undefined ? out : Math.max(0, Number(inMs) || 0);
   }
 
   /** The first half of a room's crossfade, when the element in hand is
    *  playing a song that is that close to its end. */
-  _roomCrossOut(fadeMs) {
+  _roomCrossOut(fadeMs, outMs = fadeMs / 2) {
     const audio = this.audio;
-    if (!audio || audio.paused || this._loading || this._stale || this._fadeInMs) return;
+    if (!audio || this._loading || this._stale || this._fadeInMs) return;
+    // No fade-out: the song played to its end (or close), and the next only
+    // fades in.
+    if (!(outMs > 0)) {
+      const left = (Number(audio.duration) - Number(audio.currentTime)) * 1000;
+      if (fadeMs > 0 && (audio.ended || !(left > ROOM_FADE_SLACK_MS))) this._fadeInMs = fadeMs;
+      return;
+    }
+    if (audio.paused) return;
     const duration = Number(audio.duration);
     if (!Number.isFinite(duration) || duration <= 0) return;
     const remaining = (duration - Number(audio.currentTime)) * 1000;
@@ -3781,9 +3792,9 @@ class Player {
     // and the change reaches this page a beat or so either side of that: the
     // song plays on, fades out over its own last half-crossfade, and the next
     // rises over the whole of it.
-    if (remaining < MIN_CROSSFADE_MS || remaining > fadeMs / 2 + ROOM_FADE_SLACK_MS) return;
+    if (remaining < MIN_CROSSFADE_MS || remaining > outMs + ROOM_FADE_SLACK_MS) return;
     this._reportListen("");
-    this._crossOut(remaining, fadeMs / 2, fadeMs);
+    this._crossOut(remaining, outMs, fadeMs);
   }
 
   /** Stop every fade: a pause, a seek or a stop is about the song in hand,
@@ -3808,14 +3819,16 @@ class Player {
   _maybeCrossfade(audio) {
     if (this._room || this._loading || this._fadeInMs || audio.paused) return;
     const fade = crossfadeMs();
-    if (!fade) return;
+    const out = fadeOutMs();
+    // No fade-out is no overlap: the song plays to its end, and the next one
+    // fades in from there (see the element's "ended").
+    if (!out) return;
     const duration = Number(audio.duration);
     if (!Number.isFinite(duration) || duration <= 0) return;
     const remaining = (duration - Number(audio.currentTime)) * 1000;
-    // The song playing fades out over its last half-crossfade, and the next
-    // starts as that begins: the end of the song is heard, the next one rises
-    // over the full crossfade.
-    if (remaining > fade / 2 || remaining < MIN_CROSSFADE_MS) return;
+    // The song playing fades out over its last seconds, and the next starts
+    // as that begins, rising over the fade-in.
+    if (remaining > out || remaining < MIN_CROSSFADE_MS) return;
     const target = nextIndex(this.queue, this._index);
     const next = target >= 0 ? this.queue[target] : null;
     if (!next?.id) return;
