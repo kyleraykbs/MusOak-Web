@@ -2307,3 +2307,7 @@ input[type="range"].radio-share-range::-webkit-slider-runnable-track {
    into each other; it takes no clicks and no space. */
 .player-bar { position: relative; }
 .player-card-ghost { position: absolute; inset: 0; pointer-events: none; z-index: 1; }
+
+/* How long a radio should at least be, under the mix. */
+.radio-min { display: flex; align-items: center; gap: 8px; margin-top: 10px; color: var(--fg3); font-size: 0.9em; }
+.radio-min-input { width: 5.5em; }

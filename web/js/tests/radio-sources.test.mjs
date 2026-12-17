@@ -56,15 +56,19 @@ test("the notices name the sources left out and the artist fallback", () => {
 
 test("each source brings its share, kept in balance when one comes up short", () => {
   // Kyle's examples: 80% and 40% of 100 each are 80 and 40.
-  assert.deepEqual(radioCounts([0.8, 0.4], [100, 100], 100), [80, 40]);
+  assert.deepEqual(radioCounts([0.8, 0.4], [100, 100], 100, 50), [80, 40]);
   // The 80% source gave only 30: the 40% one comes down to keep 2:1.
-  assert.deepEqual(radioCounts([0.8, 0.4], [30, 100], 100), [30, 15]);
-  // A balance that would leave a tiny radio is filled back up, in proportion.
+  assert.deepEqual(radioCounts([0.8, 0.4], [30, 100], 100, 15), [30, 15]);
+  // ...unless that falls under the radio's length: then the longer source
+  // fills it up to it.
+  assert.deepEqual(radioCounts([0.8, 0.4], [30, 100], 100, 50), [30, 20]);
+  // A balance that would leave a radio under the chosen length is filled
+  // back up, in proportion.
   const small = radioCounts([1, 1], [2, 100], 50, 15);
   assert.equal(small[0], 2);
   assert.equal(small[0] + small[1], 15);
   // A source at 0% brings none.
-  assert.deepEqual(radioCounts([1, 0], [50, 50], 50), [50, 0]);
+  assert.deepEqual(radioCounts([1, 0], [50, 50], 50, 15), [50, 0]);
 });
 
 test("the mix deals sources out without runs while another has songs left", () => {

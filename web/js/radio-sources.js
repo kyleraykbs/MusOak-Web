@@ -92,9 +92,23 @@ export function artistNotice(notes = []) {
 
 /** How many songs each source is asked for; a share is a percentage of it. */
 export const RADIO_ASK = 100;
-/** The fewest songs a mix is cut down to by keeping its shares in balance;
- *  under it, the sources with songs left fill the gap. */
-const RADIO_FLOOR = 15;
+/** The fewest songs a mix is cut down to by keeping its shares in balance -
+ *  under it, the sources with songs left fill the gap - when the account has
+ *  not said; and the range it may choose from. */
+export const DEFAULT_RADIO_MIN = 50;
+export const MAX_RADIO_MIN = 200;
+
+/** The fewest songs a radio should have, as this account last set it. */
+export function radioMin() {
+  const value = Math.round(Number(state.radioMin));
+  return Number.isFinite(value) && value > 0 ? Math.min(MAX_RADIO_MIN, value) : DEFAULT_RADIO_MIN;
+}
+
+/** Remember the fewest songs a radio should have. */
+export function setRadioMin(value) {
+  state.radioMin = Math.min(MAX_RADIO_MIN, Math.max(1, Math.round(Number(value) || DEFAULT_RADIO_MIN)));
+  saveLocal();
+}
 
 /** Where each source's slider starts: Deezer's picks are the best of the
  *  three, ListenBrainz's close behind, YouTube Music's well behind. */
@@ -109,7 +123,7 @@ export function radioShare(name) {
 
 /** The radio choices as the account keeps them on the server. */
 function radioPrefs() {
-  return { shares: { ...(state.radioShare || {}) }, off: [...(state.radioOff || [])] };
+  return { shares: { ...(state.radioShare || {}) }, off: [...(state.radioOff || [])], minSongs: radioMin() };
 }
 
 /** Read the account's radio choices into this page, so a device it signs in
@@ -122,6 +136,7 @@ export async function loadRadioPrefs(client) {
     if (!radio || typeof radio !== "object") return;
     if (radio.shares && typeof radio.shares === "object") state.radioShare = { ...radio.shares };
     if (Array.isArray(radio.off)) state.radioOff = radio.off.filter((name) => typeof name === "string");
+    if (Number.isFinite(Number(radio.minSongs)) && Number(radio.minSongs) > 0) state.radioMin = Number(radio.minSongs);
     saveLocal();
   } catch {
     /* this device's own choices stand */
@@ -154,7 +169,7 @@ export function setRadioShare(name, value) {
  * the floor is filled back up from the sources with songs left, in proportion
  * to their shares.
  */
-export function radioCounts(wanted = [], got = [], ask = RADIO_ASK, floor = RADIO_FLOOR) {
+export function radioCounts(wanted = [], got = [], ask = RADIO_ASK, floor = radioMin()) {
   const ideal = wanted.map((share) => Math.max(0, Number(share) || 0) * ask);
   let scale = 1;
   ideal.forEach((want, i) => {
@@ -408,7 +423,22 @@ export function askRadioSources(names = [], seedTitle = "", { failed = [], reaso
           : null,
         h("p", { class: "dialog-intro", text: failed.length ? "Try building it from:" : "Mix suggestions from:" }),
         ...boxes,
-        h("div", { class: "radio-ratio" }, h("span", { class: "radio-ratio-label", text: "Mix" }), bar)
+        h("div", { class: "radio-ratio" }, h("span", { class: "radio-ratio-label", text: "Mix" }), bar),
+        h("label", { class: "radio-min" },
+          h("span", { text: "Radio length: at least" }),
+          h("input", {
+            class: "input radio-min-input",
+            type: "number",
+            min: "1",
+            max: String(MAX_RADIO_MIN),
+            step: "5",
+            value: String(radioMin()),
+            onchange: (event) => {
+              setRadioMin(event.currentTarget.value);
+              event.currentTarget.value = String(radioMin());
+            },
+          }),
+          h("span", { text: "songs" }))
       ),
       actions: [
         { label: "Cancel" },
