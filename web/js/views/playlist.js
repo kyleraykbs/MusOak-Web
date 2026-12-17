@@ -278,7 +278,11 @@ async function startRadio(track, retry = { failed: [], reason: "" }) {
   }
 
   const station = {
-    tracks: mixStations(built.map((answer) => answer.station)),
+    // Each song remembers which source suggested it, for the queue to say.
+    tracks: mixStations(built.map((answer) => ({
+      ...answer.station,
+      tracks: (answer.station.tracks || []).map((song) => (answer.name ? { ...song, radioSource: answer.name } : song)),
+    }))),
     providerErrors: problems.filter((problem) => problem.provider),
     providerNotes: built.flatMap((answer) => answer.station.providerNotes || []),
   };

@@ -4,7 +4,8 @@
 // This is the lowest of the three collection views, so the pieces the other two
 // share (the index math of a reorder, a track's artist line, how a failed call
 // is reported, how a list is handed to the player) live here; playlist.js and
-// favourites.js import them. The one exception runs the other way: a queue row's
+// favourites.js import { radioSourceLabel } from "../radio-sources.js";
+import them. The one exception runs the other way: a queue row's
 // own menu is the playlist view's, imported where it is opened, so the two
 // cannot drift apart.
 //
@@ -819,6 +820,20 @@ export function orderFromPlaying(items, playingId) {
   return { items: at > 0 ? list.slice(at) : list, at };
 }
 
+/** A song a radio put in the queue says which source suggested it, after the
+ *  artist. It is carried on the queued song only, so it goes when the song
+ *  leaves the queue. */
+function withRadioMark(node, track) {
+  const from = String(track?.radioSource || "");
+  if (!node || !from) return node;
+  node.append(" ", h("span", {
+    class: "tag radio-from",
+    text: radioSourceLabel(from),
+    title: `Suggested by the ${radioSourceLabel(from)} radio`,
+  }));
+  return node;
+}
+
 function queueRow(projection, row) {
   const buttons = [];
   // What this device holds of the song: the queue says what will still play
@@ -882,7 +897,7 @@ function queueRow(projection, row) {
       "div",
       { class: "grow" },
       h("div", { class: titleClass(projection.showMaster, row.mine), text: row.title }),
-      row.subtitle ? artistLineNode(row.subtitle, row.artistId) : null
+      row.subtitle ? withRadioMark(artistLineNode(row.subtitle, row.artistId), row.track) : null
     ),
     row.time ? h("span", { class: "time", text: fmtDuration(row.time) }) : null,
     ...buttons
