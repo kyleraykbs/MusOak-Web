@@ -17,7 +17,7 @@ import {
   banner, currentClient, emit, navigate, on, requireLogin, toggleFavorite,
 } from "./app.js";
 import { ServerError } from "./client.js";
-import { h, mount, dialog, icon, iconButton, fmtBytes, artworkImage } from "./dom.js";
+import { h, mount, dialog, icon, iconButton, fmtBytes, artworkImage, toast } from "./dom.js";
 import { lyricsPanel } from "./views/lyrics.js";
 import { session, state, updateSession, preloadAhead, crossfadeMs, fadeOutMs } from "./state.js";
 import { unlockAudio, route, gainOf, ownSource, setGain, rampGain, fadeCurve, MAX_LIFT } from "./audio-graph.js";
@@ -585,6 +585,10 @@ class Player {
     // and the elements fading out behind it (element -> {timer, done}).
     this._fadeInMs = 0;
     this._fadingOut = new Map();
+    // Songs found to have no source anywhere, by track id; and the song
+    // somebody chose by hand, which is tried whatever is known of it.
+    this._unsourced = new Set();
+    this._chosenId = "";
 
     this._listeners = new Map();
     this._room = null;
@@ -849,6 +853,40 @@ class Player {
     this._prefetch();
     this.renderBar();
     this._saveSoon();
+  }
+
+  /** Whether a song has been found to have no source anywhere. */
+  isUnsourced(trackId) {
+    return this._unsourced.has(String(trackId || ""));
+  }
+
+  /** Remember a song has no source; its rows say so. One a radio suggested
+   *  is taken out of the queue, unless it is the song on. */
+  _markUnsourced(track) {
+    const id = String(track?.id || "");
+    if (!id || this._unsourced.has(id)) return;
+    this._unsourced.add(id);
+    if (track?.radioSource) {
+      const at = this.queue.findIndex((entry, i) => i !== this._index && String(entry?.id || "") === id && entry?.radioSource);
+      if (at >= 0) this._dropFromQueue(at);
+    }
+    this._emit("offline-changed", this.offlineSummary());
+  }
+
+  /** Take a song out of the queue without touching the song on (or making it
+   *  the song on, when it was). Reports whether it did. */
+  _dropFromQueue(index) {
+    if (!(index >= 0 && index < this.queue.length)) return false;
+    this.queue.splice(index, 1);
+    if (index < this._index) this._index -= 1;
+    this._emit("queue-changed", this.queue);
+    this._prefetch();
+    return true;
+  }
+
+  /** Found a source for a song: it is tried like any other again. */
+  forgetUnsourced(trackId) {
+    if (this._unsourced.delete(String(trackId || ""))) this._emit("offline-changed", this.offlineSummary());
   }
 
   jumpTo(index, options = {}) {
@@ -1759,9 +1797,29 @@ class Player {
 
   // --- playing a track ---------------------------------------------------
 
-  async _load(index, { startMs = 0, autoplay = true, variantId = "" } = {}) {
+  async _load(index, { startMs = 0, autoplay = true, variantId = "", chosen = false } = {}) {
     const audio = this.ensureAudio();
     const track = index >= 0 && index < this.queue.length ? this.queue[index] : null;
+    // A song known to have no source is passed over when the queue comes to
+    // it by itself; only somebody choosing it tries it (and is asked to find
+    // it a source). One a radio suggested is not kept at all.
+    if (track && !chosen && this._unsourced.has(String(track.id || ""))) {
+      if (track.radioSource && this._dropFromQueue(index)) {
+        if (index < this.queue.length) this._load(index, { startMs: 0, autoplay, chosen: false });
+        else this._giveUp();
+        return;
+      }
+      for (let next = index + 1; next < this.queue.length; next += 1) {
+        if (!this._unsourced.has(String(this.queue[next]?.id || ""))) {
+          this._load(next, { autoplay });
+          return;
+        }
+      }
+      this._index = index;
+      this._giveUp();
+      return;
+    }
+    this._chosenId = chosen && track ? String(track.id || "") : "";
     const target = track && variantId ? `${track.id}|${variantId}` : "";
     // A room asks for a song again from every tick of its own state, and it
     // asks while the last request is still fetching: that second load must not
@@ -1908,6 +1966,22 @@ class Player {
       if (!this.online()) {
         this._skipUnavailable();
         return;
+      }
+      // A song with no source anywhere is known as such from here on: its row
+      // says so, and the queue passes over it. Somebody who chose it is asked
+      // to find it one; a queue that came to it by itself just moves on.
+      if (error?.status === 409) {
+        this._markUnsourced(track);
+        if (this._chosenId !== String(track?.id || "") && !this._room) {
+          toast(`Skipped \u201c${track?.title || "a song"}\u201d \u2014 no source to play it from`);
+          if (track?.radioSource && this._dropFromQueue(this._index)) {
+            if (this._index < this.queue.length) this._load(this._index, { autoplay: true });
+            else this._giveUp();
+          } else {
+            this._skipFailed();
+          }
+          return;
+        }
       }
       this._report(error);
       // Online, the song gets one more attempt - on another source of it when
@@ -2714,6 +2788,10 @@ class Player {
       this._emit("offline-changed", this.offlineSummary());
       return entry;
     } catch (error) {
+      // A song with no source anywhere is known as such before it is reached.
+      if (error?.status === 409) {
+        this._markUnsourced(this.queue.find((entry) => String(entry?.id || "") === String(trackId)) || { id: trackId });
+      }
       // Let go on purpose is not a failure: the song is still wanted and still
       // pending, and the next pump picks it up in its new place. Anything else
       // is a song that did not arrive, said in the words the load will show.
@@ -4050,8 +4128,11 @@ class Player {
     if (this._index < 0 || this._index >= this.queue.length) return false;
     if (!this._error) return false;
     const track = this.queue[this._index];
-    if (track?.id) this._variants.delete(track.id);
-    this._load(this._index);
+    if (track?.id) {
+      this._variants.delete(track.id);
+      this.forgetUnsourced(track.id);
+    }
+    this._load(this._index, { chosen: true });
     return true;
   }
 

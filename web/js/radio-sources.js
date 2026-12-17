@@ -68,8 +68,8 @@ export const RADIO_ASK = 50;
 const RADIO_FLOOR = 15;
 
 /** Where each source's slider starts: Deezer's picks are the best of the
- *  three, ListenBrainz's and YouTube Music's a little worse. */
-const DEFAULT_SHARES = { deezer: 60, listenbrainz: 40, ytmusic: 15 };
+ *  three, ListenBrainz's close behind, YouTube Music's well behind. */
+const DEFAULT_SHARES = { deezer: 100, listenbrainz: 75, ytmusic: 15 };
 
 /** A source's share of a radio, 0-100, as this account last set it. */
 export function radioShare(name) {
@@ -190,14 +190,20 @@ export function mixStations(parts = [], random = Math.random, ask = RADIO_ASK) {
     if (!open.length) break;
     const others = open.filter((i) => i !== last);
     const choice = others.length ? others : open;
+    const left = open.reduce((sum, i) => sum + piles[i].length, 0);
+    // A source with more songs left than all the others together has to go
+    // whenever it may, or it ends in a run longer than it needs to be.
+    const crowded = choice.find((i) => piles[i].length > left - piles[i].length);
     const total = choice.reduce((sum, i) => sum + piles[i].length, 0);
     let pick = random() * total;
-    let at = choice[choice.length - 1];
-    for (const i of choice) {
-      pick -= piles[i].length;
-      if (pick < 0) {
-        at = i;
-        break;
+    let at = crowded ?? choice[choice.length - 1];
+    if (crowded === undefined) {
+      for (const i of choice) {
+        pick -= piles[i].length;
+        if (pick < 0) {
+          at = i;
+          break;
+        }
       }
     }
     mixed.push(piles[at].shift());

@@ -16,6 +16,7 @@
 // our own.
 
 import { radioSourceLabel } from "../radio-sources.js";
+import { findSourceDialog } from "./sources.js";
 import { fmtDuration, h, icon, iconButton, iconOr, mount, popover, scheduleFrame, tapOnly, toast, artworkImage } from "../dom.js";
 import { banner, currentClient, inBrowser, navigate, on, registerView, requireLogin } from "../app.js";
 import { player } from "../player.js";
@@ -849,6 +850,23 @@ function queueRow(projection, row) {
   // A loose match is checked from the room's own page in a room, where who may
   // answer is decided; in the player's own queue it is this person's song.
   if (projection.mode === "player" && row.track?.unverified) buttons.push(unverifiedMark(row.track));
+  // A song found to have no source anywhere: a red mark that opens the search
+  // for one. The queue passes over it until then.
+  if (projection.mode === "player" && row.track?.id && player.isUnsourced?.(row.track.id)) {
+    buttons.unshift(iconButton("warning", {
+      class: "btn flat small unsourced-mark",
+      title: "No source found for this song - find one",
+      onclick: (event) => {
+        event.stopPropagation();
+        findSourceDialog(row.track, {
+          onDone: () => {
+            player.forgetUnsourced(row.track.id);
+            player.jumpTo(row.index, { chosen: true });
+          },
+        });
+      },
+    }));
+  }
   // The menu a song has wherever it is listed. No plus here: these rows are the
   // queue, and a button that queues what is already queued is a button that
   // cannot do anything.
@@ -886,7 +904,8 @@ function queueRow(projection, row) {
             // Jumping inside the queue is not playing a playlist: a restore
             // must not reopen whichever one the queue was filled from.
             player.setContext({ playlistId: "" });
-            player.jumpTo(row.index);
+            // Chosen by hand: tried even when it is known to have no source.
+            player.jumpTo(row.index, { chosen: true });
           })
         : {}),
     },

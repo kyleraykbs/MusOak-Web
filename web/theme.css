@@ -1971,6 +1971,7 @@ body:has(.drawer:not([hidden])) .player-bar > .btn[title="Open the room"] { disp
   /* Above the tab strip, which is the topmost panel down there. */
   .queue-fab { right: 14px; bottom: var(--queue-fab-bottom, 196px); }
   .import-card { right: 14px; bottom: calc(var(--queue-fab-bottom, 196px) + 56px + 10px); }
+  .match-prompt { right: 14px; bottom: calc(var(--queue-fab-bottom, 196px) + 56px + 10px); }
   .player-bar > .btn[title="Open the room"] { right: calc(14px + 38px + 10px); }
   /* A phone keeps the overlay: there is no room to give, and the drawer covers
      the page. The drawer also covers the corner the button lives in, so the way
@@ -2050,7 +2051,9 @@ span.unverified-mark { display: inline-flex; align-items: center; padding-inline
 /* "Is this the right song?" while it plays: beside the player, not over it. */
 .match-prompt {
   position: fixed; z-index: 40;
-  right: 16px; bottom: calc(var(--queue-fab-bottom, 96px) + 56px + 84px);
+  /* Just above the queue button, its right edge on the button's: the card
+     is about the queue, and it belongs by the way into it. */
+  right: 18px; bottom: calc(var(--queue-fab-bottom, 100px) + 56px + 10px);
   width: min(380px, calc(100vw - 32px));
   display: grid; grid-template-columns: auto 1fr; gap: 6px 10px; align-items: start;
   padding: 12px 14px; border-radius: 10px;
@@ -2255,3 +2258,6 @@ input[type="checkbox"].switch:focus-visible { outline: 2px solid var(--blue); ou
 .radio-share[hidden] { display: none; }
 .radio-share input[type="range"] { width: 120px; accent-color: var(--aqua); }
 .radio-share-value { width: 3.2em; text-align: right; color: var(--fg3); font-variant-numeric: tabular-nums; }
+
+/* A song with no source anywhere: the mark is red, where a loose match's is amber. */
+.unsourced-mark, .unsourced-mark svg { color: var(--red); }

@@ -69,18 +69,28 @@ test("the mix deals sources out without runs while another has songs left", () =
   const mixed = mixStations([a, b], Math.random, 5).map((t) => t.id);
   assert.equal(new Set(mixed).size, mixed.length, "a song both found counts once");
   assert.equal(mixed.length, 7, "eight songs, one of them found by both");
-  // b has 3 songs and a 5: at most one run of a (its last two) is unavoidable.
-  let runs = 0;
-  for (let i = 1; i < mixed.length; i += 1) if (mixed[i][0] === mixed[i - 1][0]) runs += 1;
-  assert.ok(runs <= 1, `too many songs in a row from one source: ${mixed}`);
+  // a brings 5 and b 2 (its "shared" is a's): a, b, a, b, a, a, a at best,
+  // so two repeats are unavoidable and any more would be a run it chose.
+  const counts = { a: mixed.filter((id) => id[0] === "a" || id === "shared").length };
+  counts.b = mixed.length - counts.a;
+  const unavoidable = Math.max(0, Math.abs(counts.a - counts.b) - 1);
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    const again = mixStations([a, b], Math.random, 5).map((t) => t.id);
+    let runs = 0;
+    for (let i = 1; i < again.length; i += 1) {
+      const from = (id) => (id[0] === "b" ? "b" : "a");
+      if (from(again[i]) === from(again[i - 1])) runs += 1;
+    }
+    assert.ok(runs <= unavoidable, `more songs in a row from one source than needed: ${again}`);
+  }
 });
 
 test("sliders start where the sources are good", () => {
   const saved = state.radioShare;
   try {
     state.radioShare = {};
-    assert.equal(radioShare("deezer"), 60);
-    assert.equal(radioShare("listenbrainz"), 40);
+    assert.equal(radioShare("deezer"), 100);
+    assert.equal(radioShare("listenbrainz"), 75);
     assert.equal(radioShare("ytmusic"), 15);
     state.radioShare = { ytmusic: 50 };
     assert.equal(radioShare("ytmusic"), 50, "the account's own choice wins");
