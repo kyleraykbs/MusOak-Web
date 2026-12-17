@@ -1552,7 +1552,11 @@ body:has(.drawer:not([hidden])) .player-bar > .btn[title="Open the room"] { disp
    painted over the drawer (it is z-index 40 against the drawer's 30, and the
    drawer's own list keeps 92px clear at the bottom for it), exactly as it does
    on a phone. */
-.app.queue-open .main { padding-right: min(420px, 92vw); }
+@media (min-width: 1100px) {
+  /* Only where there is room to give: on anything narrower the drawer lies
+     over the page, as on a phone, rather than squeezing it into a sliver. */
+  .app.queue-open .main { padding-right: min(420px, 92vw); }
+}
 .main { transition: padding-right 180ms ease; }
 .row.dragging { opacity: 0.5; }
 .row.drag-over { border-top: 2px solid var(--blue); }
@@ -1976,7 +1980,7 @@ body:has(.drawer:not([hidden])) .player-bar > .btn[title="Open the room"] { disp
   /* A phone keeps the overlay: there is no room to give, and the drawer covers
      the page. The drawer also covers the corner the button lives in, so the way
      back has to ride above it - a desktop has already moved it clear instead. */
-  .app.queue-open { padding-right: 0; }
+  .app.queue-open, .app.queue-open .main { padding-right: 0; }
   .queue-fab.open { right: 14px; z-index: 35; }
 
   /* Lists: room for a thumb, and the tail of a row is what gets dropped. */
