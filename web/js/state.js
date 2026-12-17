@@ -88,7 +88,7 @@ export const state = {
    *  asked for), by name; a source not listed brings all of them. */
   radioShare: {},
   /** The fewest songs a radio should have (see radio-sources.js). */
-  radioMin: 50,
+  radioMin: 30,
   /** GET /ui/config: what this deployment offers. */
   config: { defaultServer: "", loginPopup: false, servers: [], allowCustomServer: true },
   /** Backends this browser knows: the configured ones plus what users added. */
@@ -251,7 +251,7 @@ export function loadLocal() {
     state.hiddenServers = Array.isArray(stored.hiddenServers) ? stored.hiddenServers : [];
     state.radioOff = Array.isArray(stored.radioOff) ? stored.radioOff.filter((name) => typeof name === "string") : [];
     state.radioShare = stored.radioShare && typeof stored.radioShare === "object" ? stored.radioShare : {};
-    state.radioMin = Number.isFinite(Number(stored.radioMin)) && Number(stored.radioMin) > 0 ? Number(stored.radioMin) : 50;
+    state.radioMin = Number.isFinite(Number(stored.radioMin)) && Number(stored.radioMin) > 0 ? Number(stored.radioMin) : 30;
     state.serverNames = stored.serverNames && typeof stored.serverNames === "object" ? stored.serverNames : {};
     state.iconVersions = stored.iconVersions && typeof stored.iconVersions === "object" ? stored.iconVersions : {};
     state.searchKind = typeof stored.searchKind === "string" && stored.searchKind ? stored.searchKind : "tracks";
@@ -343,7 +343,7 @@ function writeLocal() {
     hiddenServers: state.hiddenServers || [],
     radioOff: state.radioOff || [],
     radioShare: state.radioShare || {},
-    radioMin: state.radioMin || 50,
+    radioMin: state.radioMin || 30,
     serverNames: state.serverNames || {},
     iconVersions: state.iconVersions || {},
     searchKind: state.searchKind || "tracks",

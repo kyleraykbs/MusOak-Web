@@ -95,7 +95,7 @@ export const RADIO_ASK = 100;
 /** The fewest songs a mix is cut down to by keeping its shares in balance -
  *  under it, the sources with songs left fill the gap - when the account has
  *  not said; and the range it may choose from. */
-export const DEFAULT_RADIO_MIN = 50;
+export const DEFAULT_RADIO_MIN = 30;
 export const MAX_RADIO_MIN = 200;
 
 /** The fewest songs a radio should have, as this account last set it. */
@@ -266,8 +266,9 @@ export function spreadSeedArtist(mixed = [], seedArtist = "") {
  * gives it, from the top of its list (its best guesses first), and a song two
  * sources both found counts once. Then each source's songs are spread evenly
  * along the whole radio - a source with a third of it has a song about every
- * third place - with a little jitter so it is not a pattern, and each
- * source's own songs in a random order. Even, so no source comes in clumps.
+ * third place - with a little jitter so it is not a pattern, each source's
+ * closest songs first. Even, so no source comes in clumps; in order, so the
+ * songs most like the seed are at the top.
  * `parts` are `{ station, share }`, share 0-1.
  */
 export function mixStations(parts = [], random = Math.random, length = radioMin(), { seedArtist = "" } = {}) {
@@ -284,12 +285,12 @@ export function mixStations(parts = [], random = Math.random, length = radioMin(
       seen.add(id);
       pile.push(track);
     }
-    for (let k = pile.length - 1; k > 0; k -= 1) {
-      const j = Math.floor(random() * (k + 1));
-      [pile[k], pile[j]] = [pile[j], pile[k]];
-    }
-    // Its k-th song at (k + 0.5) / n of the way along, nudged by up to a
-    // third of its spacing either way.
+    // Each source's songs keep its own order - its closest to the seed first
+    // (Deezer's ranked by tags, ListenBrainz's by how often they are played
+    // alongside it, YouTube Music's as its radio has them) - so the top of
+    // the radio is the songs most like the one it began from, and it wanders
+    // further as it goes. Its k-th song goes (k + 0.5) / n of the way along,
+    // nudged by up to a third of its spacing either way.
     const offset = random();
     pile.forEach((track, k) => {
       const at = (k + 0.5 + (random() - 0.5) * 0.66) / pile.length;

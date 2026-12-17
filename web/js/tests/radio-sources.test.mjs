@@ -116,3 +116,14 @@ test("a few of the seed's artist are fine, a catalogue is not, and they are spre
     assert.ok(places[i] - places[i - 1] >= 2, `two of the seed's artist back to back: ${places}`);
   }
 });
+
+test("each source's closest songs come first in the radio", () => {
+  const track = (id) => ({ id, title: id });
+  const a = { station: { tracks: ["a1", "a2", "a3", "a4", "a5", "a6"].map(track) }, share: 1 };
+  const b = { station: { tracks: ["b1", "b2", "b3", "b4", "b5", "b6"].map(track) }, share: 1 };
+  const mixed = mixStations([a, b], Math.random, 12).map((t) => t.id);
+  for (const source of ["a", "b"]) {
+    const order = mixed.filter((id) => id[0] === source);
+    assert.deepEqual(order, [...order].sort(), `${source}'s songs out of its own order: ${mixed}`);
+  }
+});
