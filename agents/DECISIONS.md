@@ -1,5 +1,20 @@
 # Decisions
 
+## 2026-12-17 A radio is built source by source, and says how it went
+- Decision: the page asks each ticked source for its own station, all at once,
+  under a notice above the player bar that counts them in ("2/3 sources
+  done") with a bar; then mixes them itself (`mixStations`: turns, a song two
+  sources found counts once, shuffled). A source that fails is left out with a
+  dismissable notice saying so; when every one fails, the source dialog comes
+  back saying which failed and why, with those unticked. A source that built
+  from the seed's artist because it did not know the song (`providerNotes`
+  kind "artist") gets a dismissable notice that stays until the song playing
+  gives way. Notices that stay are `dom.notice`.
+- Why: Kyle asked for all of it, in those words: progress "above the playbar
+  but not at the top of the screen", a dialog to pick another source on
+  failure, and the artist fallback said for the duration of the song.
+- Reversible: yes
+
 ## 2026-12-17 Building a radio asks which sources to mix
 - Decision: the track menu's Radio opens a dialog with a checkbox for each
   provider the server says can build a station (`capabilities.radio`), and

@@ -484,6 +484,35 @@ export function toast(message) {
   setTimeout(() => dropNotice(node), 2600);
 }
 
+/**
+ * A notice above the player bar that stays until it is closed: what a longer
+ * job says while it runs (with a bar to fill), and what is worth saying until
+ * the listener has seen it (with a Dismiss button). Answers the handles to
+ * change its words, fill its bar and take it down.
+ */
+export function notice(message, { dismissable = false, progress = false } = {}) {
+  const text = h("span", { class: "grow", text: String(message || "") });
+  const fill = progress ? h("div", { class: "notice-progress-fill" }) : null;
+  const close = () => dropNotice(node);
+  const node = h(
+    "div",
+    { class: `toast notice${dismissable ? " dismissable" : ""}`, role: "status" },
+    h("div", { class: "notice-row" },
+      text,
+      dismissable ? h("button", { class: "btn flat small", text: "Dismiss", onclick: close }) : null),
+    fill ? h("div", { class: "notice-progress" }, fill) : null
+  );
+  addNotice(node);
+  return {
+    set(words) { text.textContent = String(words || ""); },
+    progress(fraction) {
+      if (fill) fill.style.width = `${Math.round(Math.min(1, Math.max(0, Number(fraction) || 0)) * 100)}%`;
+    },
+    close,
+    get open() { return node.isConnected; },
+  };
+}
+
 /** The app's one place for "this is happening while something takes a while".
  *
  *  The same box as `toast`, but it stays until it is changed, and there is only

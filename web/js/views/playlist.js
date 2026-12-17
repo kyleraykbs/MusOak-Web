@@ -19,9 +19,10 @@ import {
   popover,
   prompt,
   toast,
+  notice,
   loadingState, artworkImage, skeletonRows,
 } from "../dom.js";
-import { askRadioSources, radioProviders } from "../radio-sources.js";
+import { artistNotice, askRadioSources, excludedNotice, mixStations, radioProviders } from "../radio-sources.js";
 import { banner, currentClient, navigate, refreshCurrent, registerView, requireLogin, serverAnswered, openFavoriteDialog, favoriteRating, inBrowser } from "../app.js";
 import { isSignedIn, state } from "../state.js";
 import { currentRoom } from "../rooms-state.js";
@@ -209,7 +210,7 @@ export function stationQueue(station, seed, playingId = "") {
  * Nothing is saved: the menu's Radio is a station to listen to now, and a saved
  * list would turn up among somebody's playlists unasked.
  */
-async function startRadio(track) {
+async function startRadio(track, retry = { failed: [], reason: "" }) {
   const client = currentClient();
   if (!client || !track?.id) return;
   // Which sources to mix: asked each time, remembered on this device.
@@ -219,32 +220,103 @@ async function startRadio(track) {
   } catch {
     offered = [];
   }
-  const providers = await askRadioSources(offered, track.title || "");
+  const providers = await askRadioSources(offered, track.title || "", retry);
   if (!providers) return;
   if (offered.length && !providers.length) {
     toast("Pick at least one source to build a radio from.");
     return;
   }
-  toast(`Building a radio from \u201c${track.title || "this song"}\u201d\u2026`);
-  try {
-    const station = await client.radio(track.id, { save: false, providers });
-    if (!(station?.tracks || []).length) {
-      toast(radioEmptyReason(station));
+
+  // Each source is asked on its own, all at once, so the notice can count
+  // them in as they answer and a source that fails is that source alone.
+  const asking = providers.length ? providers : [""];
+  const progress = notice(radioProgressText(0, asking.length), { progress: true });
+  let done = 0;
+  const answers = await Promise.all(asking.map(async (name) => {
+    try {
+      const station = await client.radio(track.id, { save: false, providers: name ? [name] : [] });
+      return { name, station };
+    } catch (error) {
+      return { name, error };
+    } finally {
+      done += 1;
+      progress.set(radioProgressText(done, asking.length));
+      progress.progress(done / asking.length);
+    }
+  }));
+  progress.close();
+
+  const built = answers.filter((answer) => (answer.station?.tracks || []).length);
+  const failed = answers.filter((answer) => !(answer.station?.tracks || []).length);
+  const problems = failed.map((answer) => ({
+    provider: answer.name,
+    error: answer.error ? failureReason(answer.error, [answer.name]) : radioEmptyReason(answer.station),
+  }));
+  if (!built.length) {
+    // Nothing came of any source asked: say so, and offer the others.
+    if (!offered.length) {
+      reportError(failed[0]?.error || new Error(radioEmptyReason(null)));
       return;
     }
-    const playing = player.current();
-    const list = stationQueue(station, track, playing?.id);
-    if (playing) {
-      // Next up, and the queue behind the current song is left alone: a play
-      // that jumps the queue is still a jump, so the station waits its turn.
-      player.playNext(list);
-      toast(`Radio queued after \u201c${playing.title || "the current song"}\u201d`);
-      return;
-    }
-    playTracks(list, 0);
-  } catch (error) {
-    reportError(error);
+    startRadio(track, {
+      failed: providers,
+      reason: problems.map((problem) => problem.error).filter(Boolean).join("; "),
+    });
+    return;
   }
+
+  const station = {
+    tracks: mixStations(built.map((answer) => answer.station)),
+    providerErrors: problems.filter((problem) => problem.provider),
+    providerNotes: built.flatMap((answer) => answer.station.providerNotes || []),
+  };
+  const playing = player.current();
+  const list = stationQueue(station, track, playing?.id);
+  if (playing) {
+    // Next up, and the queue behind the current song is left alone: a play
+    // that jumps the queue is still a jump, so the station waits its turn.
+    player.playNext(list);
+    toast(`Radio queued after \u201c${playing.title || "the current song"}\u201d`);
+  } else {
+    playTracks(list, 0);
+  }
+  sayHowTheStationWasBuilt(station);
+}
+
+/** What the building notice says: how many of the sources have answered. */
+function radioProgressText(done, total) {
+  return total > 1 ? `Building radio \u2014 ${done}/${total} sources done` : "Building radio\u2026";
+}
+
+/** The words for a radio a source could not build: the server's own sentence,
+ *  without the prefixes it repeats for every source. */
+function failureReason(error, providers = []) {
+  let text = String(error?.message || error || "").replace(/^no station could be built:\s*/i, "");
+  for (const name of providers) text = text.split(`${name}: `).join("");
+  return text.trim();
+}
+
+/**
+ * The notices a station comes with, above the player bar: the sources it
+ * could not include, and a source that built from the song's artist because it
+ * did not know the song. That one stays until the song now playing gives way -
+ * it is about what is being heard - or until it is dismissed.
+ */
+function sayHowTheStationWasBuilt(station) {
+  const excluded = excludedNotice(station?.providerErrors);
+  if (excluded) {
+    const said = notice(excluded, { dismissable: true });
+    setTimeout(() => said.close(), 8000);
+  }
+  const artist = artistNotice(station?.providerNotes);
+  if (!artist) return;
+  const said = notice(artist, { dismissable: true });
+  const on = String(player.current()?.id || "");
+  const off = player.on("track-changed", () => {
+    if (String(player.current()?.id || "") === on) return;
+    off();
+    said.close();
+  });
 }
 
 /** Why a station came back empty, in the words the toast can use. A provider

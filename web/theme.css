@@ -1610,6 +1610,14 @@ body:has(.drawer:not([hidden])) .player-bar > .btn[title="Open the room"] { disp
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
 }
 
+/* A notice that stays: its Dismiss button takes clicks though the column
+   around it does not, and a job's bar fills under its words. */
+.toast.notice { display: flex; flex-direction: column; gap: 8px; min-width: min(280px, calc(100vw - 32px)); }
+.toast.notice.dismissable { pointer-events: auto; }
+.notice-row { display: flex; align-items: center; gap: 12px; }
+.notice-progress { height: 4px; border-radius: 2px; background: var(--bg3); overflow: hidden; }
+.notice-progress-fill { height: 100%; width: 0; background: var(--aqua); transition: width 0.25s ease; }
+
 /* ---------- the queue drawer ---------- */
 
 /* The queue, slid out beside the page rather than replacing it: the bar's queue
