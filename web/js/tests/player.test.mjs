@@ -4397,3 +4397,129 @@ test("a room keeps the lock screen's card until the page leaves it", (t) => {
   player.pause();
   assert.equal(silent.paused, true, "outside a room a pause lets the card go");
 });
+
+// Through the audio graph a quiet song is lifted too, as far as MAX_LIFT.
+test("levelGain lifts a quiet song when there is a gain node to carry it", async () => {
+  const { MAX_LIFT } = await import("../audio-graph.js");
+  assert.ok(Math.abs(levelGain(LEVEL_TARGET_LUFS - 6, LEVEL_TARGET_LUFS, MAX_LIFT) - Math.pow(10, 6 / 20)) < 1e-12);
+  assert.equal(levelGain(LEVEL_TARGET_LUFS - 40, LEVEL_TARGET_LUFS, MAX_LIFT), MAX_LIFT, "never past twelve decibels");
+  assert.equal(levelGain(null, LEVEL_TARGET_LUFS, MAX_LIFT), 1);
+});
+
+test("an equal-power fade starts and ends where it says and crosses at -3dB", async () => {
+  const { fadeCurve } = await import("../audio-graph.js");
+  assert.equal(fadeCurve(0, 1, 0), 0);
+  assert.equal(fadeCurve(0, 1, 1), 1);
+  assert.equal(fadeCurve(1, 0, 0), 1);
+  assert.ok(Math.abs(fadeCurve(1, 0, 1)) < 1e-12);
+  const rising = fadeCurve(0, 1, 0.5);
+  const falling = fadeCurve(1, 0, 0.5);
+  assert.ok(Math.abs(rising * rising + falling * falling - 1) < 1e-9, "the two songs together keep one power");
+});
+
+// Only this page's own files go through the graph: a cross-origin file with no
+// CORS headers plays there as silence.
+test("only blob and same-origin sources are routed", async () => {
+  const { ownSource, route } = await import("../audio-graph.js");
+  assert.equal(ownSource("blob:https://kyle.properties/abc"), true);
+  assert.equal(ownSource(""), false);
+  assert.equal(ownSource("https://elsewhere.example/api/v1/media/v1"), false);
+  // No Web Audio here (node): nothing is routed, and the element plays as it is.
+  assert.equal(route({}, "blob:x"), null);
+});
+
+// The end of one song fades into the next when the next is already here: the
+// element playing is set aside to fade out, and the next loads on a fresh one.
+test("a song near its end crossfades into the next when the next is downloaded", () => {
+  const saved = {
+    audio: player.audio, queue: player.queue, index: player._index, room: player._room, loading: player._loading,
+    offline: player._offline, jumpTo: player.jumpTo, report: player._reportListen, fade: state.crossfadeMs,
+    fadeIn: player._fadeInMs, fadingOut: player._fadingOut,
+  };
+  const jumps = [];
+  try {
+    state.crossfadeMs = 6000;
+    player._room = null;
+    player._loading = false;
+    player.queue = queue("a", "b");
+    player._index = 0;
+    player._offline = new Map([["b", { state: "pending" }]]);
+    player._fadingOut = new Map();
+    player._fadeInMs = 0;
+    player.jumpTo = (index) => jumps.push(index);
+    player._reportListen = () => {};
+    const audio = { duration: 200, currentTime: 196, paused: false, volume: 1, pause() {}, removeAttribute() {}, load() {} };
+    player.audio = audio;
+
+    player._maybeCrossfade(audio);
+    assert.deepEqual(jumps, [], "the next song is not here yet: it plays to the end");
+
+    player._offline.get("b").state = "ready";
+    audio.currentTime = 190;
+    player._maybeCrossfade(audio);
+    assert.deepEqual(jumps, [], "ten seconds left is more than the fade");
+
+    audio.currentTime = 196;
+    player._maybeCrossfade(audio);
+    assert.deepEqual(jumps, [1]);
+    assert.equal(player.audio, null, "the next song gets a fresh element");
+    assert.ok(player._fadingOut.has(audio), "the old one fades out by itself");
+    assert.ok(player._fadeInMs > 3500 && player._fadeInMs <= 4000, "over the four seconds it has left");
+
+    // A pause stops the fade and the song behind it at once.
+    player.audio = { paused: false, pause() {}, volume: 1 };
+    player._endFades();
+    assert.equal(player._fadingOut.size, 0);
+    assert.equal(player._fadeInMs, 0);
+
+    // Off is off.
+    state.crossfadeMs = 0;
+    player.audio = audio;
+    player._maybeCrossfade(audio);
+    assert.deepEqual(jumps, [1]);
+  } finally {
+    state.crossfadeMs = saved.fade;
+    player.audio = saved.audio;
+    player.queue = saved.queue;
+    player._index = saved.index;
+    player._room = saved.room;
+    player._loading = saved.loading;
+    player._offline = saved.offline;
+    player.jumpTo = saved.jumpTo;
+    player._reportListen = saved.report;
+    player._fadeInMs = saved.fadeIn;
+    player._fadingOut = saved.fadingOut;
+  }
+});
+
+// A room's next song arrives a crossfade before the end of the one playing:
+// that one fades out over what it has left. A skip mid-song is a cut.
+test("a room's song change fades out the song playing only near its end", () => {
+  const saved = { audio: player.audio, loading: player._loading, stale: player._stale, fadeIn: player._fadeInMs, fadingOut: player._fadingOut, report: player._reportListen };
+  try {
+    player._loading = false;
+    player._stale = false;
+    player._fadeInMs = 0;
+    player._fadingOut = new Map();
+    player._reportListen = () => {};
+    const mid = { duration: 200, currentTime: 100, paused: false, volume: 1 };
+    player.audio = mid;
+    player._roomCrossOut(6000);
+    assert.equal(player.audio, mid, "a hundred seconds left: the skip is a cut");
+
+    const ending = { duration: 200, currentTime: 194.5, paused: false, volume: 1, pause() {}, removeAttribute() {}, load() {} };
+    player.audio = ending;
+    player._roomCrossOut(6000);
+    assert.equal(player.audio, null);
+    assert.ok(player._fadingOut.has(ending));
+    assert.equal(player._fadeInMs, 6000, "the next song comes up over the room's whole crossfade");
+    player._endFades();
+  } finally {
+    player.audio = saved.audio;
+    player._loading = saved.loading;
+    player._stale = saved.stale;
+    player._fadeInMs = saved.fadeIn;
+    player._fadingOut = saved.fadingOut;
+    player._reportListen = saved.report;
+  }
+});

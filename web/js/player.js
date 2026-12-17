@@ -19,7 +19,8 @@ import {
 import { ServerError } from "./client.js";
 import { h, mount, dialog, icon, iconButton, fmtBytes, artworkImage } from "./dom.js";
 import { lyricsPanel } from "./views/lyrics.js";
-import { session, state, updateSession, preloadAhead } from "./state.js";
+import { session, state, updateSession, preloadAhead, crossfadeMs } from "./state.js";
+import { unlockAudio, route, gainOf, ownSource, setGain, rampGain, fadeCurve, MAX_LIFT } from "./audio-graph.js";
 import { openSourcePicker, pickSource, sourceLabel, findSourceDialog } from "./views/sources.js";
 import { withDownloadSlot } from "./offline.js";
 import { isFavourite, markStar } from "./stars.js";
@@ -274,6 +275,12 @@ function rangeFillPercent(input, fraction) {
 /** The loudness every song is levelled to, in LUFS: what the large streaming
  *  services play at, so a song sounds here as it does there. */
 export const LEVEL_TARGET_LUFS = -14;
+/** The shortest crossfade worth starting: less is a click, not a fade. */
+const MIN_CROSSFADE_MS = 1000;
+/** How much more than the room's crossfade a song may have left and still be
+ *  faded out rather than cut when the room moves on: the room's beat and this
+ *  page's clock are a second or so apart. */
+const ROOM_FADE_SLACK_MS = 2500;
 /** The most a song is turned down for being loud: a file measured absurdly
  *  hot (or wrongly) is not left near silent. */
 const LEVEL_FLOOR = 0.25;
@@ -281,17 +288,17 @@ const LEVEL_FLOOR = 0.25;
 /**
  * The factor a song's level is multiplied by to bring it to the target.
  *
- * Only ever down. An element's volume stops at 1, so a quiet song cannot be
- * lifted without routing every song through Web Audio - which is also what the
- * phone's media session and background playback are most fragile about - and
- * most of what is loud is too loud by several decibels while what is quiet is
- * quiet by one or two. An unknown level is played as it is.
+ * `ceiling` is how far a quiet song may be lifted. An element's own volume
+ * stops at 1, so an element played as it is can only be turned down (the
+ * default); one routed through the page's audio graph has a gain node that can
+ * lift it too (see audio-graph.js), up to MAX_LIFT with a limiter behind it.
+ * An unknown level is played as it is.
  */
-export function levelGain(lufs, target = LEVEL_TARGET_LUFS) {
+export function levelGain(lufs, target = LEVEL_TARGET_LUFS, ceiling = 1) {
   const measured = Number(lufs);
   if (lufs === null || lufs === undefined || lufs === "" || !Number.isFinite(measured)) return 1;
   const gain = Math.pow(10, (target - measured) / 20);
-  return Math.min(1, Math.max(LEVEL_FLOOR, gain));
+  return Math.min(ceiling, Math.max(LEVEL_FLOOR, gain));
 }
 
 export function volumeGain(position) {
@@ -572,7 +579,12 @@ class Player {
     // The song on the element's own level (see levelGain), and whether the
     // listener wants songs levelled at all.
     this._level = 1;
+    this._lufs = null;
     this._levelOn = state.levelLoudness !== false;
+    // Crossfades: how long the next element to start playing fades in over,
+    // and the elements fading out behind it (element -> {timer, done}).
+    this._fadeInMs = 0;
+    this._fadingOut = new Map();
 
     this._listeners = new Map();
     this._room = null;
@@ -841,10 +853,15 @@ class Player {
     return this._load(index, { startMs: positionMs, autoplay, variantId: String(variantId) });
   }
   /** Play a room item through the normal source resolution and download pipeline. */
-  playRoomTrack(track, { positionMs = 0, autoplay = true } = {}) {
+  playRoomTrack(track, { positionMs = 0, autoplay = true, crossfadeMs: fadeMs = 0 } = {}) {
     if (!track?.id) return Promise.resolve();
     const current = this.current();
     const same = current?.roomItemId && current.roomItemId === track.roomItemId;
+    // The room has started its next song a crossfade before the end of this
+    // one: the song playing here fades out over what it has left while the
+    // next fades in. Only near the end - a skip in the middle of a song is
+    // the room saying "not this", and is a cut.
+    if (!same && fadeMs > 0 && autoplay) this._roomCrossOut(fadeMs);
     if (same) {
       if (this._loading) this._pendingSeek = Math.max(0, Math.round(Number(positionMs) || 0));
       else {
@@ -947,6 +964,7 @@ class Player {
     // never empty. Anywhere else a pause lets the card go, as it always has.
     if (this._room) this._holdSession();
     else this._releaseSessionHold();
+    this._endFades();
     this.audio?.pause();
   }
 
@@ -1025,6 +1043,8 @@ class Player {
    *  the file lands (see `_awaitCopy`). */
   seek(ms) {
     const target = Math.max(0, Math.round(Number(ms) || 0));
+    // A seek is about the song in hand; whatever was fading out behind it goes.
+    if (this._fadingOut.size) this._endFades();
     const audio = this.audio;
     // A load is fetching the next file: the element still holds the song before
     // it, so a position applied now would move a file nobody is listening to and
@@ -1121,22 +1141,42 @@ class Player {
     return this._volume;
   }
 
-  /** What the element is set to: the fader's loudness step, times the song's
-   *  own level when songs are levelled. */
-  _elementVolume() {
-    return volumeGain(this._volume) * (this._levelOn ? this._level : 1);
+  /** What an element is set to: the fader's loudness step, times the song's
+   *  own level when songs are levelled and the element has no gain node to
+   *  carry it (see _graphGain). */
+  _elementVolume(audio = this.audio) {
+    const fader = volumeGain(this._volume);
+    if (gainOf(audio)) return fader;
+    return fader * (this._levelOn ? this._level : 1);
+  }
+
+  /** What a routed element's gain node is set to: the song's level, up or
+   *  down, when songs are levelled. */
+  _graphGain() {
+    return this._levelOn ? levelGain(this._lufs, LEVEL_TARGET_LUFS, MAX_LIFT) : 1;
+  }
+
+  /** Put the level on the element in hand: its volume, and its gain node when
+   *  it has one. A fade in progress owns the gain until it is done. */
+  _applyLevel() {
+    const audio = this.audio;
+    if (!audio) return;
+    audio.volume = this._elementVolume(audio);
+    const gain = gainOf(audio);
+    if (gain && !this._fadeInMs && !(audio._fadeUntil > Date.now())) setGain(gain, this._graphGain());
   }
 
   /** Level songs to one loudness, or play each as it was mastered. */
   setLevelLoudness(on) {
     this._levelOn = Boolean(on);
-    if (this.audio) this.audio.volume = this._elementVolume();
+    this._applyLevel();
   }
 
   /** The song about to be on the element, at this measured loudness. */
   _setLevel(lufs) {
+    this._lufs = lufs === undefined ? null : lufs;
     this._level = levelGain(lufs);
-    if (this.audio) this.audio.volume = this._elementVolume();
+    this._applyLevel();
   }
 
   /**
@@ -1157,8 +1197,14 @@ class Player {
    *  to repeat those four steps. */
   _applyVolume() {
     if (this.audio) {
-      this.audio.volume = this._elementVolume();
+      this._applyLevel();
       this.audio.muted = this._muted;
+    }
+    // A song fading out is still heard: the fader moves it too.
+    for (const old of this._fadingOut.keys()) {
+      if (!gainOf(old)) continue;
+      old.volume = volumeGain(this._volume);
+      old.muted = this._muted;
     }
     this._emit("volume-changed", this._volume);
     this.renderBar();
@@ -2672,6 +2718,8 @@ class Player {
     audio.muted = this._muted;
     audio.addEventListener("timeupdate", () => {
       if (audio !== this.audio) return;
+      this._maybeCrossfade(audio);
+      if (audio !== this.audio) return;
 
       // Sound that is moving is sound the browser is not holding back, however
       // it got started: the flag behind the "click the page once" hint has no
@@ -2750,6 +2798,14 @@ class Player {
     audio.addEventListener("canplay", () => {
       if (audio !== this.audio) return;
       this._setBuffering(false);
+    });
+    // The second half of a crossfade: the song that has just started rises
+    // while the one before it falls.
+    audio.addEventListener("playing", () => {
+      if (audio !== this.audio || !this._fadeInMs) return;
+      const ms = this._fadeInMs;
+      this._fadeInMs = 0;
+      this._fadeElement(audio, 0, 1, ms);
     });
     audio.addEventListener("pause", () => {
       if (audio !== this.audio) return;
@@ -3198,6 +3254,9 @@ class Player {
    * Started once here, it is an element the browser will start again later.
    */
   _unlockSilent() {
+    // Every tap and key press comes through here, and a tap is the only moment
+    // a browser lets the page's audio graph start.
+    unlockAudio();
     if (this._silentUnlocked) return;
     const silent = this._silentPlayer();
     if (!silent || !silent.paused) return;
@@ -3585,18 +3644,139 @@ class Player {
   _handOffSource(source, atMs) {
     const old = this.audio;
     if (!old || !source || typeof Audio !== "function") return false;
-    const replacement = new Audio();
-    replacement.preload = "auto";
-    replacement.dataset.e2e = "audio";
-    replacement.style.display = "none";
-    this.audio = replacement;
-    if (typeof document !== "undefined") document.body?.appendChild(replacement);
-    this._wireAudio(replacement);
+    this._newElement();
     this._pendingSeek = atMs === null || atMs === undefined ? null : Math.max(0, Math.round(Number(atMs) || 0));
     this._giveSource(source, { fresh: false });
     try { old.pause(); old.removeAttribute("src"); old.load(); old.remove?.(); } catch { /* old element is no longer in hand */ }
     this._startAudio(this._pendingSeek);
     return true;
+  }
+
+  /** A fresh element in hand, wired and in the document, in place of the one
+   *  there was: what a hand-off, a swap out of the audio graph and a crossfade
+   *  each start from. */
+  _newElement() {
+    const replacement = new Audio();
+    replacement.preload = "auto";
+    replacement.dataset.e2e = "audio";
+    replacement.style.display = "none";
+    replacement.muted = this._muted;
+    this.audio = replacement;
+    if (typeof document !== "undefined") document.body?.appendChild(replacement);
+    this._wireAudio(replacement);
+    return replacement;
+  }
+
+  /** Move to a fresh element before a source the audio graph cannot play. */
+  _swapElement() {
+    const old = this.audio;
+    this._newElement();
+    try { old?.pause(); old?.removeAttribute("src"); old?.load(); old?.remove?.(); } catch { /* gone already */ }
+  }
+
+  // --- crossfades ----------------------------------------------------------
+
+  /** An element at nothing, for a fade to bring up. */
+  _silence(audio) {
+    const gain = gainOf(audio);
+    if (gain) setGain(gain, 0);
+    else audio.volume = 0;
+  }
+
+  /**
+   * Move an element's level from `from` to `to` (fractions of its full level)
+   * over `ms`. A routed element is faded on the audio clock, which a hidden page
+   * does not slow; one played as it is steps its own volume.
+   */
+  _fadeElement(audio, from, to, ms) {
+    if (!audio) return;
+    audio._fadeUntil = Date.now() + ms;
+    clearInterval(audio._fadeTimer);
+    const gain = gainOf(audio);
+    if (gain) {
+      const full = audio === this.audio ? this._graphGain() : (audio._fullGain ?? 1);
+      rampGain(gain, from * full, to * full, ms);
+      return;
+    }
+    const full = audio === this.audio ? this._elementVolume(audio) : (audio._fullVolume ?? audio.volume);
+    const started = Date.now();
+    audio._fadeTimer = setInterval(() => {
+      const t = (Date.now() - started) / ms;
+      audio.volume = Math.min(1, Math.max(0, full * fadeCurve(from, to, t)));
+      if (t >= 1) clearInterval(audio._fadeTimer);
+    }, 50);
+  }
+
+  /** Let the element playing fade out by itself over `ms`, and take a fresh
+   *  one for whatever loads next, which fades in over the same time. */
+  _crossOut(ms) {
+    const old = this.audio;
+    if (!old) return;
+    old._fullGain = this._graphGain();
+    old._fullVolume = old.volume;
+    this._fadeElement(old, 1, 0, ms);
+    const done = () => {
+      clearTimeout(entry.timer);
+      clearInterval(old._fadeTimer);
+      this._fadingOut.delete(old);
+      try { old.pause(); old.removeAttribute("src"); old.load(); old.remove?.(); } catch { /* gone already */ }
+    };
+    const entry = { timer: setTimeout(done, ms + 250), done };
+    this._fadingOut.set(old, entry);
+    this.audio = null;
+    this._fadeInMs = ms;
+  }
+
+  /** The first half of a room's crossfade, when the element in hand is
+   *  playing a song that is that close to its end. */
+  _roomCrossOut(fadeMs) {
+    const audio = this.audio;
+    if (!audio || audio.paused || this._loading || this._stale || this._fadeInMs) return;
+    const duration = Number(audio.duration);
+    if (!Number.isFinite(duration) || duration <= 0) return;
+    const remaining = (duration - Number(audio.currentTime)) * 1000;
+    if (remaining < MIN_CROSSFADE_MS || remaining > fadeMs + ROOM_FADE_SLACK_MS) return;
+    this._reportListen("");
+    this._crossOut(Math.min(remaining, fadeMs));
+    this._fadeInMs = fadeMs;
+  }
+
+  /** Stop every fade: a pause, a seek or a stop is about the song in hand,
+   *  and the one fading out behind it goes at once. */
+  _endFades() {
+    for (const entry of [...this._fadingOut.values()]) entry.done();
+    const audio = this.audio;
+    if (this._fadeInMs || (audio && audio._fadeUntil > Date.now())) {
+      this._fadeInMs = 0;
+      if (audio) {
+        clearInterval(audio._fadeTimer);
+        audio._fadeUntil = 0;
+        this._applyLevel();
+      }
+    }
+  }
+
+  /** Start the crossfade into the next song when the one playing is that close
+   *  to its end and the next is already here. Only on this page's own queue: a
+   *  room's songs change when the room says, and it says early enough to fade
+   *  (see playRoomTrack). */
+  _maybeCrossfade(audio) {
+    if (this._room || this._loading || this._fadeInMs || audio.paused) return;
+    const fade = crossfadeMs();
+    if (!fade) return;
+    const duration = Number(audio.duration);
+    if (!Number.isFinite(duration) || duration <= 0) return;
+    const remaining = (duration - Number(audio.currentTime)) * 1000;
+    if (remaining > fade || remaining < MIN_CROSSFADE_MS) return;
+    const target = nextIndex(this.queue, this._index);
+    const next = target >= 0 ? this.queue[target] : null;
+    if (!next?.id) return;
+    if (!next.localUrl && this.offlineState(next.id) !== "ready") return;
+    // The listen that is ending is reported now: the next load starts on a
+    // fresh element, which has heard nothing.
+    this._reportListen(String(next.id));
+    this._crossOut(remaining);
+    this.jumpTo(target);
   }
 
   /** Replace a Firefox media element whose decoder reports playing but whose
@@ -3617,6 +3797,13 @@ class Player {
    *  stage; a load of a new file starts over. */
   _giveSource(source, { fresh = true } = {}) {
     if (!this.audio) return;
+    // An element in the audio graph plays a file from anywhere else as
+    // silence, and cannot leave the graph: such a file goes on a fresh one.
+    if (gainOf(this.audio) && !ownSource(source)) this._swapElement();
+    if (this._levelOn || crossfadeMs() > 0) route(this.audio, source);
+    this._applyLevel();
+    // The next song of a crossfade starts silent and rises as it plays.
+    if (this._fadeInMs) this._silence(this.audio);
     this.audio.src = source;
     this._stale = false;
     this._sourceAt = Date.now();

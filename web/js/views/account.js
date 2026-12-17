@@ -12,6 +12,7 @@ import {
 } from "../dom.js";
 import {
   state, saveLocal, isSignedIn, bumpIcon, iconVersion, userIdOf, preloadAhead, preloadMax, DEFAULT_PRELOAD_AHEAD,
+  crossfadeMs, DEFAULT_CROSSFADE_MS, MAX_CROSSFADE_MS,
 } from "../state.js";
 import { rejoinRoom } from "../rooms-state.js";
 import { registerView, banner, requireLogin, refreshMe, currentClient, openLogin } from "../app.js";
@@ -212,12 +213,41 @@ function deviceCard() {
         class: "account-device-note",
         text:
           "Songs from different platforms are mastered at very different levels. " +
-          "With this on, loud songs are turned down to match the rest, so the volume " +
-          "stays where you set it from one song to the next.",
+          "With this on, every song is brought to one loudness - quiet songs up, loud songs down - " +
+          "so the volume stays where you set it from one song to the next.",
+      }),
+      h("div", { class: "row account-device-row" }, field("account-crossfade", "Crossfade", crossfadeSelect())),
+      h("div", {
+        class: "account-device-note",
+        text:
+          "How long the end of one song fades into the start of the next, when the next is already " +
+          `downloaded. ${DEFAULT_CROSSFADE_MS / 1000} seconds by default. In a room the room's own setting is used, ` +
+          "so everybody fades together.",
       }),
       lockScreenNote()
     )
   );
+}
+
+/** The crossfade, in whole seconds from off to the most allowed. */
+function crossfadeSelect() {
+  const options = [];
+  for (let seconds = 0; seconds <= MAX_CROSSFADE_MS / 1000; seconds += 1) {
+    options.push(h("option", {
+      value: String(seconds * 1000),
+      text: seconds === 0 ? "Off" : `${seconds} second${seconds === 1 ? "" : "s"}`,
+      selected: Math.round(crossfadeMs() / 1000) === seconds,
+    }));
+  }
+  return h("select", {
+    id: "account-crossfade",
+    class: "input",
+    onchange: (event) => {
+      state.crossfadeMs = Number(event.currentTarget.value) || 0;
+      saveLocal();
+      toast(state.crossfadeMs ? `Crossfading ${state.crossfadeMs / 1000}s between songs` : "No crossfade between songs");
+    },
+  }, options);
 }
 
 /** Whether this browser lets the player keep the lock screen's card between

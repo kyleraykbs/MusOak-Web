@@ -1,5 +1,27 @@
 # Decisions
 
+## 2026-12-16 Songs are levelled through Web Audio, and crossfade
+- Decision: an element whose source is this page's own (a blob copy or a
+  same-origin URL) is routed through a page-wide audio graph once the
+  AudioContext is running (`audio-graph.js`): its own gain carries the song's
+  level, up to +12 dB as well as down, into a limiter at -1 dBFS. The fader
+  stays on the element's volume. Anything else - no Web Audio, a context no tap
+  has started yet, a cross-origin file (musoakd sends no CORS headers, and such
+  a file plays as silence through a graph) - plays as before: levelled down
+  only. Crossfades: on this page's own queue the song playing is set aside to
+  fade out (`_crossOut`) when it is within the device's crossfade (6s by
+  default, 0-12s on the account page) of its end and the next song is already
+  downloaded, and the next loads on a fresh element that fades in. In a room
+  the server starts the next song a room crossfade early (the host's setting,
+  6s), and `playRoomTrack` fades the song playing out over what it has left
+  when that is within the crossfade plus 2.5s; a skip mid-song stays a cut.
+  Fades are equal-power, on the audio clock when routed, stepped otherwise.
+- Why: Kyle asked for "volume normalization for every song and nice crossfades
+  between songs when we have them pre-downloaded", and chose Web Audio with a
+  fallback over levelling down only, crossfades everywhere, and a 6s default.
+- Reversible: yes; "Even out loudness" off and crossfade 0 leaves a new
+  element unrouted, as before.
+
 ## 2026-12-11 The host has an End room button
 - Decision: the room header shows "End room" beside Leave to whoever may end
   the room (`leavingEndsRoom`: its owner, or a host with no owner in the room).

@@ -9,6 +9,19 @@ const listeners = new Map();
 /** Whether a batched write is still owed to localStorage. */
 let saving = false;
 
+/** How long one song fades into the next when nobody has said otherwise, and
+ *  the longest a person may choose. */
+export const DEFAULT_CROSSFADE_MS = 6000;
+export const MAX_CROSSFADE_MS = 12000;
+
+/** The crossfade as the player uses it: whole milliseconds, 0 (off) to the
+ *  most allowed. */
+export function crossfadeMs() {
+  const wanted = Math.floor(Number(state.crossfadeMs));
+  if (!Number.isFinite(wanted)) return DEFAULT_CROSSFADE_MS;
+  return Math.min(MAX_CROSSFADE_MS, Math.max(0, wanted));
+}
+
 /** How many songs ahead a device preloads when nobody has said otherwise. */
 export const DEFAULT_PRELOAD_AHEAD = 5;
 /** The deployment's ceiling when its config says nothing (`preloadMax`), which
@@ -48,6 +61,10 @@ export const state = {
   /** Whether songs are played at one loudness: each file's measured level
    *  (the server's X-Loudness-LUFS) turns a loud master down to the rest. */
   levelLoudness: true,
+  /** How long, on this device, the end of one song fades into the start of the
+   *  next when the next is already downloaded; 0 is a cut. Rooms have their
+   *  own, which every device in them follows. */
+  crossfadeMs: 6000,
   /** GET /ui/config: what this deployment offers. */
   config: { defaultServer: "", loginPopup: false, servers: [], allowCustomServer: true },
   /** Backends this browser knows: the configured ones plus what users added. */
@@ -219,6 +236,10 @@ export function loadLocal() {
       ? Math.min(PRELOAD_MAX_CEILING, Math.max(0, Math.floor(ahead)))
       : DEFAULT_PRELOAD_AHEAD;
     state.levelLoudness = stored.levelLoudness !== false;
+    {
+      const fade = Number(stored.crossfadeMs);
+      state.crossfadeMs = Number.isFinite(fade) ? Math.min(MAX_CROSSFADE_MS, Math.max(0, Math.floor(fade))) : DEFAULT_CROSSFADE_MS;
+    }
     state.sessions = stored.sessions && typeof stored.sessions === "object" ? stored.sessions : {};
     state.server = typeof stored.server === "string" ? stored.server : "";
     state.view = typeof stored.view === "string" ? stored.view : "";
@@ -294,6 +315,7 @@ function writeLocal() {
     searchKind: state.searchKind || "tracks",
     preloadAhead: preloadAhead(),
     levelLoudness: state.levelLoudness !== false,
+    crossfadeMs: crossfadeMs(),
     sessions: state.sessions,
     view: state.view,
     room: state.room,

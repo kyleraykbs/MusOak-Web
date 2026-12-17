@@ -329,6 +329,38 @@ function autoSkipToggle(room) {
   );
 }
 
+/** How long the room's songs fade into each other: one setting for the room,
+ *  so every device and the bot fade together, and the host's to change. */
+function crossfadePicker(room) {
+  const mine = isHost(room);
+  const current = Math.round(Number(room.crossfadeMs || 0) / 1000);
+  const options = [];
+  for (let seconds = 0; seconds <= 12; seconds += 1) {
+    options.push(h("option", {
+      value: String(seconds * 1000),
+      text: seconds === 0 ? "Off" : `${seconds}s`,
+      selected: seconds === current,
+    }));
+  }
+  return h("label", {
+    class: `row room-policy-toggle${mine ? "" : " disabled"}`,
+    title: mine ? "How long each song fades into the next, for everybody here" : "Only the host can change this",
+  },
+    h("span", { text: "Crossfade:" }),
+    h("select", {
+      class: "input",
+      disabled: !mine,
+      onchange: (event) => {
+        const crossfadeMs = Number(event.currentTarget.value) || 0;
+        updateSettings({ crossfadeMs }).catch((error) => {
+          report(error);
+          scheduleRedraw();
+        });
+      },
+    }, options)
+  );
+}
+
 /** The room's control policy is the host's to set: say so, and say the way out.
  *  Exported because the playbar's transport asks the room too, and needs the
  *  same words when the room says no. */
@@ -364,7 +396,7 @@ function nowPlaying(room) {
             : "Nothing playing yet — queue something from search.",
       })
     );
-    section.appendChild(autoSkipToggle(room));
+    section.append(autoSkipToggle(room), crossfadePicker(room));
     return section;
   }
   if (!current.started) {
@@ -378,7 +410,7 @@ function nowPlaying(room) {
         h("div", { text: "Starting…" })
       )
     );
-    section.appendChild(autoSkipToggle(room));
+    section.append(autoSkipToggle(room), crossfadePicker(room));
     return section;
   }
 
@@ -396,7 +428,7 @@ function nowPlaying(room) {
 
   section.appendChild(h("div", { class: "room-now-playing-row" }, text));
   section.appendChild(votes(room, current));
-  section.appendChild(autoSkipToggle(room));
+  section.append(autoSkipToggle(room), crossfadePicker(room));
   return section;
 }
 

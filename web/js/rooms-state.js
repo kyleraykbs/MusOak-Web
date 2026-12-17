@@ -209,6 +209,7 @@ export function createRoomState(initial = {}) {
     controls: CONTROLS_HOST,
     mode: MODE_HYBRID,
     autoSkip: false,
+    crossfadeMs: 0,
     createdAtMs: 0,
     members: [],
     memberCount: 0,
@@ -242,6 +243,8 @@ export function normalizeSnapshot(raw) {
     controls: room.controls === CONTROLS_EVERYONE ? CONTROLS_EVERYONE : CONTROLS_HOST,
     mode: normalizeMode(room.mode),
     autoSkip: Boolean(room.autoSkip),
+    // How long the room's songs overlap; a server too old to say has none.
+    crossfadeMs: Math.max(0, num(room.crossfadeMs)),
     createdAtMs: num(room.createdAtMs),
     members,
     memberCount: num(room.memberCount, members.length),
@@ -408,8 +411,10 @@ export function applyEvent(state, event) {
         : data.controls === CONTROLS_HOST ? CONTROLS_HOST : state.controls;
       const autoSkip = data.autoSkip === undefined ? state.autoSkip : Boolean(data.autoSkip);
       const mode = data.mode === undefined ? state.mode : normalizeMode(data.mode);
-      if (controls === state.controls && autoSkip === state.autoSkip && mode === state.mode) return state;
-      return { ...state, ...stamp, controls, autoSkip, mode };
+      const crossfadeMs = data.crossfadeMs === undefined ? state.crossfadeMs : Math.max(0, num(data.crossfadeMs));
+      if (controls === state.controls && autoSkip === state.autoSkip && mode === state.mode
+        && crossfadeMs === state.crossfadeMs) return state;
+      return { ...state, ...stamp, controls, autoSkip, mode, crossfadeMs };
     }
 
     case EVENTS.playback: {
@@ -1617,6 +1622,9 @@ async function loadItem(running, item, { positionMs: at = 0, autoplay = true } =
       unverified: Boolean(item.unverified), addedBy: str(item.addedBy), durationMs: num(item.durationMs),
     }, {
       positionMs: startFor(itemId, at), autoplay,
+      // The room overlaps its songs by this much; the player fades the one
+      // playing into this one when it is that close to its end.
+      crossfadeMs: num(currentRoom()?.crossfadeMs),
     });
   } finally {
     if (plugin === running) running.resolving = "";
