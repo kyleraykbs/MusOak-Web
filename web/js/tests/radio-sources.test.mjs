@@ -60,3 +60,11 @@ test("the notices name the sources left out and the artist fallback", () => {
   assert.equal(artistNotice([{ kind: "artist", message: "Picked from the artist." }]), "Picked from the artist.");
   assert.equal(artistNotice([{ kind: "other", message: "x" }]), null);
 });
+
+test("a station from the artist takes every other turn", () => {
+  const track = (id) => ({ id, title: id });
+  const song = { tracks: ["s1", "s2", "s3", "s4"].map(track) };
+  const artist = { tracks: ["a1", "a2", "a3", "a4"].map(track), artistBased: ["deezer"] };
+  const keep = () => 0.9999;
+  assert.deepEqual(mixStations([song, artist], 6, keep).map((t) => t.id), ["s1", "a1", "s2", "s3", "a2", "s4"]);
+});

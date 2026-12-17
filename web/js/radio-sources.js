@@ -62,20 +62,30 @@ export function artistNotice(notes = []) {
 }
 
 /**
- * One station out of each source's own: they take turns (an even share), a
- * song two sources both found counts once, and the whole is shuffled - "mixed
- * together randomly". `stations` is each source's answer, in any order.
+ * One station out of each source's own: they take turns, a song two sources
+ * both found counts once, and the whole is shuffled - "mixed together
+ * randomly". A station built from the seed's artist rather than the song (its
+ * answer names its source in `artistBased`) takes every other turn, so it is
+ * a smaller part of the mix. `stations` is each source's answer.
  */
 export function mixStations(stations = [], length = 25, random = Math.random) {
-  const lists = stations.map((station) => [...(station?.tracks || [])]).filter((list) => list.length);
+  const lists = stations
+    .map((station) => ({
+      tracks: [...(station?.tracks || [])],
+      every: (station?.artistBased || []).length ? 2 : 1,
+      next: 0,
+    }))
+    .filter((list) => list.tracks.length);
   const seen = new Set();
   const mixed = [];
   for (let round = 0; mixed.length < length; round += 1) {
     let progressed = false;
     for (const list of lists) {
-      if (round >= list.length || mixed.length >= length) continue;
+      if (list.next >= list.tracks.length || mixed.length >= length) continue;
       progressed = true;
-      const track = list[round];
+      if (round % list.every !== 0) continue;
+      const track = list.tracks[list.next];
+      list.next += 1;
       const id = String(track?.id || "");
       if (!id || seen.has(id)) continue;
       seen.add(id);
