@@ -293,12 +293,19 @@ export function askRadioSources(names = [], seedTitle = "", { failed = [], reaso
   return new Promise((resolve) => {
     let answer = null;
     const ticked = new Set(chosenRadioSources(names).filter((name) => !failed.includes(name)));
-    // A slider beside each ticked source for how much of the radio it
-    // brings; with one source ticked there is nothing to balance, and they go.
+    // A slider beside every source for how much of the radio it brings. They
+    // are always there, so it is plain they exist; with one source ticked
+    // there is nothing to balance and they are all greyed, and a source that
+    // is not ticked has its own greyed.
     const sliders = [];
     const showSliders = () => {
       const several = ticked.size > 1;
-      for (const { name, wrap } of sliders) wrap.hidden = !several || !ticked.has(name);
+      for (const { name, wrap, slider } of sliders) {
+        const live = several && ticked.has(name);
+        slider.disabled = !live;
+        wrap.classList.toggle("disabled", !live);
+        wrap.title = live ? "" : several ? "Tick it to mix it in" : "Tick more than one source to balance them";
+      }
     };
     const boxes = names.map((name) => {
       const readout = h("span", { class: "radio-share-value", text: `${radioShare(name)}%` });
@@ -315,7 +322,7 @@ export function askRadioSources(names = [], seedTitle = "", { failed = [], reaso
         onchange: (event) => setRadioShare(name, event.currentTarget.value),
       });
       const wrap = h("span", { class: "radio-share" }, slider, readout);
-      sliders.push({ name, wrap });
+      sliders.push({ name, wrap, slider });
       return h(
         "div",
         { class: "row radio-source" },

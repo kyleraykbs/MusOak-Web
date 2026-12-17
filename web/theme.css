@@ -2255,7 +2255,7 @@ input[type="checkbox"].switch:focus-visible { outline: 2px solid var(--blue); ou
 .radio-source { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
 .radio-source-name { display: inline-flex; align-items: center; gap: 8px; flex: none; }
 .radio-share { display: inline-flex; align-items: center; gap: 8px; }
-.radio-share[hidden] { display: none; }
+.radio-share.disabled { opacity: 0.4; }
 .radio-share input[type="range"] { width: 120px; accent-color: var(--aqua); }
 .radio-share-value { width: 3.2em; text-align: right; color: var(--fg3); font-variant-numeric: tabular-nums; }
 
