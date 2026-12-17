@@ -84,7 +84,7 @@ const RADIO_FLOOR = 15;
 
 /** Where each source's slider starts: Deezer's picks are the best of the
  *  three, ListenBrainz's close behind, YouTube Music's well behind. */
-const DEFAULT_SHARES = { deezer: 100, listenbrainz: 75, ytmusic: 15 };
+const DEFAULT_SHARES = { deezer: 100, listenbrainz: 75, ytmusic: 30 };
 
 /** A source's share of a radio, 0-100, as this account last set it. */
 export function radioShare(name) {

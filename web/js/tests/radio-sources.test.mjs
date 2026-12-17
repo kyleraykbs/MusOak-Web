@@ -91,7 +91,7 @@ test("sliders start where the sources are good", () => {
     state.radioShare = {};
     assert.equal(radioShare("deezer"), 100);
     assert.equal(radioShare("listenbrainz"), 75);
-    assert.equal(radioShare("ytmusic"), 15);
+    assert.equal(radioShare("ytmusic"), 30);
     state.radioShare = { ytmusic: 50 };
     assert.equal(radioShare("ytmusic"), 50, "the account's own choice wins");
   } finally {
