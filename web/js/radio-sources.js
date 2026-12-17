@@ -62,7 +62,7 @@ export function artistNotice(notes = []) {
 }
 
 /** How many songs each source is asked for; a share is a percentage of it. */
-export const RADIO_ASK = 50;
+export const RADIO_ASK = 100;
 /** The fewest songs a mix is cut down to by keeping its shares in balance;
  *  under it, the sources with songs left fill the gap. */
 const RADIO_FLOOR = 15;

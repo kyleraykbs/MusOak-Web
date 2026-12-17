@@ -28,6 +28,9 @@ export class ServerError extends Error {
 const REQUEST_TIMEOUT = 30000;
 /** How long an upload may take: sending the file is most of the request. */
 const UPLOAD_TIMEOUT = 30 * 60 * 1000;
+/** How long a radio may take to build: each source's suggestions are matched
+ *  into the library one by one. */
+const RADIO_TIMEOUT = 2 * 60 * 1000;
 
 function routed(server, path) {
   const separator = path.includes("?") ? "&" : "?";
@@ -409,7 +412,9 @@ export class Client {
     // not to, so leaving the flag out is not the same as asking for false.
     const body = { seedTrackId, length, save: Boolean(save) };
     if (providers.length) body.providers = providers;
-    return this.post("/api/v1/radio", body).then((value) => value || {});
+    // Matching a hundred suggestions into the library takes longer than an
+    // ordinary request is given; the radio's own notice says it is working.
+    return this.request("POST", "/api/v1/radio", body, { timeout: RADIO_TIMEOUT }).then((value) => value || {});
   }
 
   // --- favourites and ranking --------------------------------------------
