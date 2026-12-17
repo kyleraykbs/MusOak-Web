@@ -348,13 +348,17 @@ export function askRadioSources(names = [], seedTitle = "", { failed = [], reaso
         step: "5",
         value: String(radioShare(name)),
         "aria-label": `How much of the radio ${radioSourceLabel(name)} brings`,
-        style: { accentColor: radioSourceColour(name) },
+        class: "radio-share-range",
         oninput: (event) => {
           readout.textContent = `${event.currentTarget.value}%`;
+          event.currentTarget.style.setProperty("--fill", `${event.currentTarget.value}%`);
           showRatio();
         },
         onchange: (event) => setRadioShare(name, event.currentTarget.value),
       });
+      // The part left of the handle is the source's own colour (see theme.css).
+      slider.style.setProperty("--fill-colour", radioSourceColour(name));
+      slider.style.setProperty("--fill", `${radioShare(name)}%`);
       const wrap = h("span", { class: "radio-share" }, slider, readout);
       const row = h(
         "div",

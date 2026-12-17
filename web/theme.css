@@ -2270,3 +2270,15 @@ input[type="checkbox"].switch:focus-visible { outline: 2px solid var(--blue); ou
 .radio-ratio-label { color: var(--fg3); font-size: 0.85em; }
 .radio-ratio-bar { flex: 1; display: flex; height: 10px; border-radius: 999px; overflow: hidden; background: var(--bg2); gap: 2px; }
 .radio-ratio-part { flex-basis: 0; min-width: 0; transition: flex-grow 0.15s ease; }
+
+/* A radio slider is filled in its source's colour up to the handle: Firefox
+   fills with ::-moz-range-progress, everywhere else a gradient driven by
+   --fill, kept up to date as it moves. */
+input[type="range"].radio-share-range::-moz-range-progress {
+  background: var(--fill-colour);
+  height: var(--range-track-height);
+  border-radius: var(--range-track-radius) 0 0 var(--range-track-radius);
+}
+input[type="range"].radio-share-range::-webkit-slider-runnable-track {
+  background: linear-gradient(to right, var(--fill-colour) 0 var(--fill, 0%), var(--bg3) var(--fill, 0%) 100%);
+}
