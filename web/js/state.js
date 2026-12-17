@@ -65,6 +65,10 @@ export const state = {
    *  next when the next is already downloaded; 0 is a cut. Rooms have their
    *  own, which every device in them follows. */
   crossfadeMs: 6000,
+  /** The radio sources this device unticked last time it built a radio. The
+   *  ones left out, not the ones kept: a source the server adds later starts
+   *  ticked, like every other the first time. */
+  radioOff: [],
   /** GET /ui/config: what this deployment offers. */
   config: { defaultServer: "", loginPopup: false, servers: [], allowCustomServer: true },
   /** Backends this browser knows: the configured ones plus what users added. */
@@ -225,6 +229,7 @@ export function loadLocal() {
     if (stored.config && typeof stored.config === "object") state.config = stored.config;
     state.servers = Array.isArray(stored.servers) ? stored.servers : [];
     state.hiddenServers = Array.isArray(stored.hiddenServers) ? stored.hiddenServers : [];
+    state.radioOff = Array.isArray(stored.radioOff) ? stored.radioOff.filter((name) => typeof name === "string") : [];
     state.serverNames = stored.serverNames && typeof stored.serverNames === "object" ? stored.serverNames : {};
     state.iconVersions = stored.iconVersions && typeof stored.iconVersions === "object" ? stored.iconVersions : {};
     state.searchKind = typeof stored.searchKind === "string" && stored.searchKind ? stored.searchKind : "tracks";
@@ -310,6 +315,7 @@ function writeLocal() {
     server: state.server,
     servers: state.servers,
     hiddenServers: state.hiddenServers || [],
+    radioOff: state.radioOff || [],
     serverNames: state.serverNames || {},
     iconVersions: state.iconVersions || {},
     searchKind: state.searchKind || "tracks",

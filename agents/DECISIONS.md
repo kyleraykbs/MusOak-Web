@@ -1,5 +1,16 @@
 # Decisions
 
+## 2026-12-17 Building a radio asks which sources to mix
+- Decision: the track menu's Radio opens a dialog with a checkbox for each
+  provider the server says can build a station (`capabilities.radio`), and
+  sends the ticked ones as `providers`. Every source is ticked the first time;
+  after that the device's last choice, kept as the sources it unticked
+  (`state.radioOff`) so a source the server adds later starts ticked. With one
+  source or none there is nothing to ask. The server shuffles the station.
+- Why: Kyle asked for "a popup with checkboxes (it should remember the
+  selections) by default all of them should be enabled".
+- Reversible: yes
+
 ## 2026-12-16 Songs are levelled through Web Audio, and crossfade
 - Decision: an element whose source is this page's own (a blob copy or a
   same-origin URL) is routed through a page-wide audio graph once the

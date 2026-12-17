@@ -21,6 +21,7 @@ import {
   toast,
   loadingState, artworkImage, skeletonRows,
 } from "../dom.js";
+import { askRadioSources, radioProviders } from "../radio-sources.js";
 import { banner, currentClient, navigate, refreshCurrent, registerView, requireLogin, serverAnswered, openFavoriteDialog, favoriteRating, inBrowser } from "../app.js";
 import { isSignedIn, state } from "../state.js";
 import { currentRoom } from "../rooms-state.js";
@@ -211,9 +212,22 @@ export function stationQueue(station, seed, playingId = "") {
 async function startRadio(track) {
   const client = currentClient();
   if (!client || !track?.id) return;
+  // Which sources to mix: asked each time, remembered on this device.
+  let offered = [];
+  try {
+    offered = radioProviders(await client.providers());
+  } catch {
+    offered = [];
+  }
+  const providers = await askRadioSources(offered, track.title || "");
+  if (!providers) return;
+  if (offered.length && !providers.length) {
+    toast("Pick at least one source to build a radio from.");
+    return;
+  }
   toast(`Building a radio from \u201c${track.title || "this song"}\u201d\u2026`);
   try {
-    const station = await client.radio(track.id, { save: false });
+    const station = await client.radio(track.id, { save: false, providers });
     if (!(station?.tracks || []).length) {
       toast(radioEmptyReason(station));
       return;
