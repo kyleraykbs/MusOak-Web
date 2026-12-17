@@ -337,7 +337,10 @@ function sayHowTheStationWasBuilt(station) {
   }
   const artist = artistNotice(station?.providerNotes);
   if (!artist) return;
-  const said = notice(artist, { dismissable: true });
+  // Timed to the song now playing: its bar fills over what is left of it.
+  const length = Number(player.durationMs?.() || 0);
+  const left = length > 0 ? Math.max(5000, length - Number(player.positionMs?.() || 0)) : 60000;
+  const said = notice(artist, { dismissable: true, timeoutMs: left });
   const on = String(player.current()?.id || "");
   const off = player.on("track-changed", () => {
     if (String(player.current()?.id || "") === on) return;
