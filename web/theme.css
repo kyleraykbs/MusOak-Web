@@ -2261,3 +2261,12 @@ input[type="checkbox"].switch:focus-visible { outline: 2px solid var(--blue); ou
 
 /* A song with no source anywhere: the mark is red, where a loose match's is amber. */
 .unsourced-mark, .unsourced-mark svg { color: var(--red); }
+
+/* A source not ticked is greyed, name and all. */
+.radio-source.unticked .radio-source-label { color: var(--fg4) !important; }
+.radio-source.unticked { opacity: 0.6; }
+/* The ratio, drawn: each ticked source's colour, as wide as its share. */
+.radio-ratio { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
+.radio-ratio-label { color: var(--fg3); font-size: 0.85em; }
+.radio-ratio-bar { flex: 1; display: flex; height: 10px; border-radius: 999px; overflow: hidden; background: var(--bg2); gap: 2px; }
+.radio-ratio-part { flex-basis: 0; min-width: 0; transition: flex-grow 0.15s ease; }

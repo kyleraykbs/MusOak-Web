@@ -18,6 +18,21 @@ const LABELS = {
   listenbrainz: "ListenBrainz",
 };
 
+/** Each source's own colour, for its name, its slider and its part of the
+ *  ratio bar. */
+const COLOURS = {
+  deezer: "var(--purple)",
+  listenbrainz: "var(--orange)",
+  ytmusic: "var(--red)",
+  youtube: "var(--red-dim)",
+  spotify: "var(--green)",
+};
+
+/** A source's colour. */
+export function radioSourceColour(name) {
+  return COLOURS[name] || "var(--blue)";
+}
+
 /** A source's name as a person reads it. */
 export function radioSourceLabel(name) {
   return LABELS[name] || String(name || "");
@@ -298,14 +313,31 @@ export function askRadioSources(names = [], seedTitle = "", { failed = [], reaso
     // there is nothing to balance and they are all greyed, and a source that
     // is not ticked has its own greyed.
     const sliders = [];
+    // The ratio, drawn: a bar of each ticked source's colour, as wide as its
+    // share of the mix - one colour all the way across with one source.
+    const bar = h("div", { class: "radio-ratio-bar", role: "img" });
+    const showRatio = () => {
+      const live = sliders.filter(({ name }) => ticked.has(name));
+      const several = live.length > 1;
+      const weights = live.map(({ slider }) => (several ? Number(slider.value) || 0 : 1));
+      const total = weights.reduce((a, b) => a + b, 0);
+      bar.replaceChildren(...live.map(({ name }, i) => h("span", {
+        class: "radio-ratio-part",
+        style: { flexGrow: String(total ? weights[i] : 1), background: radioSourceColour(name) },
+        title: `${radioSourceLabel(name)}: ${total ? Math.round((weights[i] / total) * 100) : 0}%`,
+      })));
+      bar.setAttribute("aria-label", live.map(({ name }, i) => `${radioSourceLabel(name)} ${total ? Math.round((weights[i] / total) * 100) : 0}%`).join(", ") || "nothing ticked");
+    };
     const showSliders = () => {
       const several = ticked.size > 1;
-      for (const { name, wrap, slider } of sliders) {
+      for (const { name, wrap, slider, row } of sliders) {
         const live = several && ticked.has(name);
         slider.disabled = !live;
         wrap.classList.toggle("disabled", !live);
+        row.classList.toggle("unticked", !ticked.has(name));
         wrap.title = live ? "" : several ? "Tick it to mix it in" : "Tick more than one source to balance them";
       }
+      showRatio();
     };
     const boxes = names.map((name) => {
       const readout = h("span", { class: "radio-share-value", text: `${radioShare(name)}%` });
@@ -316,14 +348,15 @@ export function askRadioSources(names = [], seedTitle = "", { failed = [], reaso
         step: "5",
         value: String(radioShare(name)),
         "aria-label": `How much of the radio ${radioSourceLabel(name)} brings`,
+        style: { accentColor: radioSourceColour(name) },
         oninput: (event) => {
           readout.textContent = `${event.currentTarget.value}%`;
+          showRatio();
         },
         onchange: (event) => setRadioShare(name, event.currentTarget.value),
       });
       const wrap = h("span", { class: "radio-share" }, slider, readout);
-      sliders.push({ name, wrap, slider });
-      return h(
+      const row = h(
         "div",
         { class: "row radio-source" },
         h("label", { class: "radio-source-name" },
@@ -338,9 +371,11 @@ export function askRadioSources(names = [], seedTitle = "", { failed = [], reaso
               showSliders();
             },
           }),
-          h("span", { text: radioSourceLabel(name) })),
+          h("span", { class: "radio-source-label", text: radioSourceLabel(name), style: { color: radioSourceColour(name) } })),
         wrap
       );
+      sliders.push({ name, wrap, slider, row });
+      return row;
     });
     showSliders();
     dialog({
@@ -354,7 +389,8 @@ export function askRadioSources(names = [], seedTitle = "", { failed = [], reaso
           ? h("p", { class: "dialog-intro radio-failed", text: failedIntro(failed, reason, names) })
           : null,
         h("p", { class: "dialog-intro", text: failed.length ? "Try building it from:" : "Mix suggestions from:" }),
-        ...boxes
+        ...boxes,
+        h("div", { class: "radio-ratio" }, h("span", { class: "radio-ratio-label", text: "Mix" }), bar)
       ),
       actions: [
         { label: "Cancel" },
