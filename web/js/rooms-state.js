@@ -1517,6 +1517,7 @@ async function followRoom(running) {
     loadedAtMs: running.loadedAtMs,
     sinceCorrectMs: running.lastCorrectMs ? now - running.lastCorrectMs : Infinity,
     advancedPast: running.advancedPast,
+    selfStarted: running.selfStartedItemId === itemId,
   });
 
   switch (answer.action) {
@@ -1528,9 +1529,14 @@ async function followRoom(running) {
       let target = item;
       let at = answer.positionMs;
       let autoplay = Boolean(answer.autoplay);
+      // A song the room put this member on is the room's from its start.
+      if (answer.action === "load") running.selfStartedItemId = "";
       if (answer.action === "advance") {
         running.advancedPast.add(str(answer.fromItemId));
         target = list(room.masterQueue).find((entry) => str(entry.id) === str(answer.itemId)) || null;
+        // Started here before the room started it: a small lead on it is
+        // this member's, not drift (see SELF_START_LEAD_MS).
+        running.selfStartedItemId = str(answer.itemId);
         at = 0;
         autoplay = true;
       }

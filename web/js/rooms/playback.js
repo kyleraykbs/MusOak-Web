@@ -48,6 +48,13 @@ export const FILE_END_EPSILON_MS = 250;
  *  stutter this whole file exists to keep out. */
 export const GRACE_MS = 2000;
 
+/** How far ahead of the room a member may run on a song they started before
+ *  the room did. A member whose file ran out a moment early moves on by
+ *  itself; the room starts the same song from zero up to a beat later, and
+ *  pulling the member back then is the song heard starting twice. A lead this
+ *  small is let be for that song. */
+export const SELF_START_LEAD_MS = 5000;
+
 /** Where the room is at a given server time.
  *
  *  The anchor is the server's: `positionMs` is the position at `atMs`, and a
@@ -229,5 +236,8 @@ export function decide(input) {
     sinceCorrectMs: input.sinceCorrectMs,
   });
   if (drift === "hold") return { action: "hold" };
+  if (drift === "back" && input.selfStarted && Number(input.localPositionMs) - roomMs <= SELF_START_LEAD_MS) {
+    return { action: "hold" };
+  }
   return { action: "seek", positionMs: roomMs, direction: drift };
 }

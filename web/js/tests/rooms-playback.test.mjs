@@ -193,6 +193,20 @@ test("a file still playing is not over however long ago it was loaded", () => {
   assert.equal(answer.action, "hold", "the file is at 4:08 of 4:56; it plays on");
 });
 
+// Kyle heard the next song play a second and jump back to its start: this
+// member's file ran out first, so it started the next song itself, and the room
+// started the same song from zero a moment later. Ahead by that little on a
+// song it started itself, the member is left alone.
+test("a member who started the room's song first is not pulled back to its start", () => {
+  const current = running({ id: "b", positionMs: 0, atMs: NOW - 1000, durationMs: 200000 });
+  const ahead = { ...base, current, itemId: "b", localPositionMs: 4200, loadedAtMs: NOW - 4200, sinceStartMs: 4200 };
+  assert.equal(decide({ ...ahead, selfStarted: true }).action, "hold");
+  // Not one it started itself: that lead is drift, and it is corrected.
+  assert.equal(decide({ ...ahead, selfStarted: false }).action, "seek");
+  // And a lead far past a beat is drift whoever started it.
+  assert.equal(decide({ ...ahead, selfStarted: true, localPositionMs: 9000 }).action, "seek");
+});
+
 test("a transition with nothing after it holds instead of guessing", () => {
   const current = running({ id: "a", durationMs: 1000 });
   const answer = decide({ ...base, state: { masterQueue: [item("a")] }, current, localPositionMs: 1000, measuredMs: 1000 });
