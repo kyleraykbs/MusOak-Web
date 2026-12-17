@@ -4,8 +4,7 @@
 // This is the lowest of the three collection views, so the pieces the other two
 // share (the index math of a reorder, a track's artist line, how a failed call
 // is reported, how a list is handed to the player) live here; playlist.js and
-// favourites.js import { radioSourceLabel } from "../radio-sources.js";
-import them. The one exception runs the other way: a queue row's
+// favourites.js import them. The one exception runs the other way: a queue row's
 // own menu is the playlist view's, imported where it is opened, so the two
 // cannot drift apart.
 //
@@ -16,6 +15,7 @@ import them. The one exception runs the other way: a queue row's
 // running. The room's state is read from rooms-state, never from a socket of
 // our own.
 
+import { radioSourceLabel } from "../radio-sources.js";
 import { fmtDuration, h, icon, iconButton, iconOr, mount, popover, scheduleFrame, tapOnly, toast, artworkImage } from "../dom.js";
 import { banner, currentClient, inBrowser, navigate, on, registerView, requireLogin } from "../app.js";
 import { player } from "../player.js";
