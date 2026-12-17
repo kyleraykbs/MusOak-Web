@@ -492,6 +492,7 @@ export function toast(message) {
  */
 export function notice(message, { dismissable = false, progress = false } = {}) {
   const text = h("span", { class: "grow", text: String(message || "") });
+  const detail = h("div", { class: "notice-detail" });
   const fill = progress ? h("div", { class: "notice-progress-fill" }) : null;
   const close = () => dropNotice(node);
   const node = h(
@@ -500,11 +501,14 @@ export function notice(message, { dismissable = false, progress = false } = {}) 
     h("div", { class: "notice-row" },
       text,
       dismissable ? h("button", { class: "btn flat small", text: "Dismiss", onclick: close }) : null),
+    detail,
     fill ? h("div", { class: "notice-progress" }, fill) : null
   );
   addNotice(node);
   return {
     set(words) { text.textContent = String(words || ""); },
+    /** A second, quieter line under the words; "" hides it. */
+    detail(words) { detail.textContent = String(words || ""); },
     progress(fraction) {
       if (fill) fill.style.width = `${Math.round(Math.min(1, Math.max(0, Number(fraction) || 0)) * 100)}%`;
     },

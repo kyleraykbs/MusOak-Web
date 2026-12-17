@@ -22,7 +22,7 @@ import {
   notice,
   loadingState, artworkImage, skeletonRows,
 } from "../dom.js";
-import { artistNotice, askRadioSources, excludedNotice, mixStations, radioProviders } from "../radio-sources.js";
+import { artistNotice, askRadioSources, excludedNotice, mixStations, radioProviders, radioSourceLabel } from "../radio-sources.js";
 import { banner, currentClient, navigate, refreshCurrent, registerView, requireLogin, serverAnswered, openFavoriteDialog, favoriteRating, inBrowser } from "../app.js";
 import { isSignedIn, state } from "../state.js";
 import { currentRoom } from "../rooms-state.js";
@@ -228,9 +228,19 @@ async function startRadio(track, retry = { failed: [], reason: "" }) {
   }
 
   // Each source is asked on its own, all at once, so the notice can count
-  // them in as they answer and a source that fails is that source alone.
+  // them in as they answer, and name the ones still being waited on.
   const asking = providers.length ? providers : [""];
+  const waiting = new Set(asking);
   const progress = notice(radioProgressText(0, asking.length), { progress: true });
+  let turn = 0;
+  const sayWaiting = () => {
+    const names = asking.filter((name) => waiting.has(name));
+    if (!names.length) return;
+    progress.detail(radioSourceLabel(names[turn % names.length]) || "Building\u2026");
+    turn += 1;
+  };
+  sayWaiting();
+  const cycling = setInterval(sayWaiting, 1200);
   let done = 0;
   const answers = await Promise.all(asking.map(async (name) => {
     try {
@@ -240,10 +250,12 @@ async function startRadio(track, retry = { failed: [], reason: "" }) {
       return { name, error };
     } finally {
       done += 1;
+      waiting.delete(name);
       progress.set(radioProgressText(done, asking.length));
       progress.progress(done / asking.length);
     }
   }));
+  clearInterval(cycling);
   progress.close();
 
   const built = answers.filter((answer) => (answer.station?.tracks || []).length);
@@ -285,7 +297,7 @@ async function startRadio(track, retry = { failed: [], reason: "" }) {
 
 /** What the building notice says: how many of the sources have answered. */
 function radioProgressText(done, total) {
-  return total > 1 ? `Building radio \u2014 ${done}/${total} sources done` : "Building radio\u2026";
+  return `Building radio \u2014 ${done}/${total} radios built`;
 }
 
 /** The words for a radio a source could not build: the server's own sentence,
