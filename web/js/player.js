@@ -833,6 +833,24 @@ class Player {
     this._stateEvent();
   }
 
+  /**
+   * The queue's Clear: everything before the song on and after it goes, and
+   * the song itself plays on untouched. With nothing on it is `clear`.
+   */
+  clearAround() {
+    const current = this.current();
+    if (!current) {
+      this.clear();
+      return;
+    }
+    this.queue = [current];
+    this._index = 0;
+    this._emit("queue-changed", this.queue);
+    this._prefetch();
+    this.renderBar();
+    this._saveSoon();
+  }
+
   jumpTo(index, options = {}) {
     const target = Math.floor(Number(index));
     if (!Number.isFinite(target) || target < 0 || target >= this.queue.length) return;

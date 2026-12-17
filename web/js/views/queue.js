@@ -682,9 +682,9 @@ function controls(projection) {
     h("button", {
       class: "btn",
       text: "Clear",
-      title: "Empty the queue",
+      title: "Empty the queue around the song that is playing",
       disabled: !projection.count,
-      onclick: () => player.clear(),
+      onclick: () => player.clearAround(),
     })
   );
   return buttons;

@@ -4527,3 +4527,25 @@ test("a room's song change fades out the song playing only near its end", () => 
     player._reportListen = saved.report;
   }
 });
+
+// The queue's Clear keeps the song that is on - it plays on, nothing reloads -
+// and drops everything before and after it.
+test("Clear empties the queue around the song that is playing", () => {
+  const saved = { queue: player.queue, index: player._index, load: player._load, save: player._saveSoon, prefetch: player._prefetch, render: player.renderBar };
+  let loads = 0;
+  try {
+    player._load = () => { loads += 1; };
+    player._saveSoon = () => {};
+    player._prefetch = () => {};
+    player.renderBar = () => {};
+    player.queue = queue("a", "b", "c", "d");
+    player._index = 2;
+    player.clearAround();
+    assert.deepEqual(ids(player.queue), ["c"]);
+    assert.equal(player._index, 0);
+    assert.equal(player.current().id, "c");
+    assert.equal(loads, 0, "the song on is not loaded again");
+  } finally {
+    Object.assign(player, { queue: saved.queue, _index: saved.index, _load: saved.load, _saveSoon: saved.save, _prefetch: saved.prefetch, renderBar: saved.render });
+  }
+});
