@@ -22,7 +22,7 @@ import {
   notice,
   loadingState, artworkImage, skeletonRows,
 } from "../dom.js";
-import { artistNotice, askRadioSources, excludedNotice, mixStations, radioProviders, radioSourceLabel } from "../radio-sources.js";
+import { artistNotice, askRadioSources, excludedNotice, loadRadioPrefs, mixStations, radioProviders, radioShare, radioSourceLabel, RADIO_ASK, saveRadioPrefs } from "../radio-sources.js";
 import { banner, currentClient, navigate, refreshCurrent, registerView, requireLogin, serverAnswered, openFavoriteDialog, favoriteRating, inBrowser } from "../app.js";
 import { isSignedIn, state } from "../state.js";
 import { currentRoom } from "../rooms-state.js";
@@ -213,7 +213,9 @@ export function stationQueue(station, seed, playingId = "") {
 async function startRadio(track, retry = { failed: [], reason: "" }) {
   const client = currentClient();
   if (!client || !track?.id) return;
-  // Which sources to mix: asked each time, remembered on this device.
+  // Which sources to mix, and how much of each: asked each time, kept with
+  // the account so every device starts from the same.
+  if (!retry.failed?.length) await loadRadioPrefs(client);
   let offered = [];
   try {
     offered = radioProviders(await client.providers());
@@ -222,6 +224,7 @@ async function startRadio(track, retry = { failed: [], reason: "" }) {
   }
   const providers = await askRadioSources(offered, track.title || "", retry);
   if (!providers) return;
+  saveRadioPrefs(client);
   if (offered.length && !providers.length) {
     toast("Pick at least one source to build a radio from.");
     return;
@@ -244,7 +247,7 @@ async function startRadio(track, retry = { failed: [], reason: "" }) {
   let done = 0;
   const answers = await Promise.all(asking.map(async (name) => {
     try {
-      const station = await client.radio(track.id, { save: false, providers: name ? [name] : [] });
+      const station = await client.radio(track.id, { save: false, providers: name ? [name] : [], length: RADIO_ASK });
       return { name, station };
     } catch (error) {
       return { name, error };
@@ -279,9 +282,14 @@ async function startRadio(track, retry = { failed: [], reason: "" }) {
 
   const station = {
     // Each song remembers which source suggested it, for the queue to say.
+    // Each source brings its slider's share, kept in balance when one came
+    // up short; each song remembers which source suggested it, for the queue.
     tracks: mixStations(built.map((answer) => ({
-      ...answer.station,
-      tracks: (answer.station.tracks || []).map((song) => (answer.name ? { ...song, radioSource: answer.name } : song)),
+      share: built.length > 1 && answer.name ? radioShare(answer.name) / 100 : 1,
+      station: {
+        ...answer.station,
+        tracks: (answer.station.tracks || []).map((song) => (answer.name ? { ...song, radioSource: answer.name } : song)),
+      },
     }))),
     providerErrors: problems.filter((problem) => problem.provider),
     providerNotes: built.flatMap((answer) => answer.station.providerNotes || []),

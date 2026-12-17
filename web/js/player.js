@@ -2195,7 +2195,25 @@ class Player {
       const variants = (await client.resolve(track.id)).filter((variant) => variant.downloadable !== false);
       chosen = await client.pickVariant(variants);
       if (!chosen) throw new ServerError(409, "no source of this song can be played");
-      return { sources, preferredVariantId, variantId: chosen.id, source: preferred };
+      // The look found the song somewhere new: the list is asked for again,
+      // so the source the song plays from is in it. Without this the bar named
+      // a radio song by the ListenBrainz suggestion it came from while it
+      // played from ytmusic - the only source the old list had.
+      const fresh = await client.sources(track.id).catch(() => null);
+      const list = Array.isArray(fresh?.sources) ? fresh.sources : sources;
+      const playing = list.find((source) => source.variantId === chosen.id) || {
+        variantId: chosen.id,
+        provider: chosen.provider,
+        durationMs: chosen.durationMs,
+        downloadable: true,
+        official: true,
+      };
+      return {
+        sources: list.some((source) => source.variantId === playing.variantId) ? list : [...list, playing],
+        preferredVariantId: fresh?.preferredVariantId ?? preferredVariantId,
+        variantId: chosen.id,
+        source: playing,
+      };
     }
     return {
       sources,

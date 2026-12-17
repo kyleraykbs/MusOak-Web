@@ -394,6 +394,16 @@ export class Client {
     return this.post("/api/v1/library/import", { path }).then((value) => value || {});
   }
 
+  /** The account's own preferences, by key ({} for none). */
+  prefs() {
+    return this.get("/api/v1/me/prefs").then((payload) => payload?.prefs || {});
+  }
+
+  /** Keep one preference with the account. */
+  setPref(key, value) {
+    return this.put(`/api/v1/me/prefs/${encodeURIComponent(key)}`, value);
+  }
+
   radio(seedTrackId, { providers = [], length = 25, save = false } = {}) {
     // `save` travels either way: the server saves a station unless it is told
     // not to, so leaving the flag out is not the same as asking for false.

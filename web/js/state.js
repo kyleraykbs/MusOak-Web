@@ -84,6 +84,9 @@ export const state = {
    *  ones left out, not the ones kept: a source the server adds later starts
    *  ticked, like every other the first time. */
   radioOff: [],
+  /** How much of a radio each source brings, 0-100 (% of the songs it is
+   *  asked for), by name; a source not listed brings all of them. */
+  radioShare: {},
   /** GET /ui/config: what this deployment offers. */
   config: { defaultServer: "", loginPopup: false, servers: [], allowCustomServer: true },
   /** Backends this browser knows: the configured ones plus what users added. */
@@ -245,6 +248,7 @@ export function loadLocal() {
     state.servers = Array.isArray(stored.servers) ? stored.servers : [];
     state.hiddenServers = Array.isArray(stored.hiddenServers) ? stored.hiddenServers : [];
     state.radioOff = Array.isArray(stored.radioOff) ? stored.radioOff.filter((name) => typeof name === "string") : [];
+    state.radioShare = stored.radioShare && typeof stored.radioShare === "object" ? stored.radioShare : {};
     state.serverNames = stored.serverNames && typeof stored.serverNames === "object" ? stored.serverNames : {};
     state.iconVersions = stored.iconVersions && typeof stored.iconVersions === "object" ? stored.iconVersions : {};
     state.searchKind = typeof stored.searchKind === "string" && stored.searchKind ? stored.searchKind : "tracks";
@@ -335,6 +339,7 @@ function writeLocal() {
     servers: state.servers,
     hiddenServers: state.hiddenServers || [],
     radioOff: state.radioOff || [],
+    radioShare: state.radioShare || {},
     serverNames: state.serverNames || {},
     iconVersions: state.iconVersions || {},
     searchKind: state.searchKind || "tracks",

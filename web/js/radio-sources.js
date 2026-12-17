@@ -61,41 +61,147 @@ export function artistNotice(notes = []) {
   return said.length ? said.join(" ") : null;
 }
 
+/** How many songs each source is asked for; a share is a percentage of it. */
+export const RADIO_ASK = 50;
+/** The fewest songs a mix is cut down to by keeping its shares in balance;
+ *  under it, the sources with songs left fill the gap. */
+const RADIO_FLOOR = 15;
+
+/** Where each source's slider starts: Deezer's picks are the best of the
+ *  three, ListenBrainz's and YouTube Music's a little worse. */
+const DEFAULT_SHARES = { deezer: 60, listenbrainz: 40, ytmusic: 15 };
+
+/** A source's share of a radio, 0-100, as this account last set it. */
+export function radioShare(name) {
+  const value = Number(state.radioShare?.[name]);
+  if (Number.isFinite(value)) return Math.min(100, Math.max(0, Math.round(value)));
+  return DEFAULT_SHARES[name] ?? 100;
+}
+
+/** The radio choices as the account keeps them on the server. */
+function radioPrefs() {
+  return { shares: { ...(state.radioShare || {}) }, off: [...(state.radioOff || [])] };
+}
+
+/** Read the account's radio choices into this page, so a device it signs in
+ *  on starts from them. A guest, or a server that cannot say, keeps this
+ *  device's own. */
+export async function loadRadioPrefs(client) {
+  try {
+    const answer = await client?.prefs?.();
+    const radio = answer?.radio;
+    if (!radio || typeof radio !== "object") return;
+    if (radio.shares && typeof radio.shares === "object") state.radioShare = { ...radio.shares };
+    if (Array.isArray(radio.off)) state.radioOff = radio.off.filter((name) => typeof name === "string");
+    saveLocal();
+  } catch {
+    /* this device's own choices stand */
+  }
+}
+
+/** Keep the radio choices with the account. Best effort: this device has them
+ *  either way. */
+export function saveRadioPrefs(client) {
+  Promise.resolve()
+    .then(() => client?.setPref?.("radio", radioPrefs()))
+    .catch(() => {});
+}
+
+/** Remember a source's share. */
+export function setRadioShare(name, value) {
+  state.radioShare = { ...(state.radioShare || {}), [name]: Math.min(100, Math.max(0, Math.round(Number(value) || 0))) };
+  saveLocal();
+}
+
 /**
- * One station out of each source's own: they take turns, a song two sources
- * both found counts once, and the whole is shuffled - "mixed together
- * randomly". A station built from the seed's artist rather than the song (its
- * answer names its source in `artistBased`) takes every other turn, so it is
- * a smaller part of the mix. `stations` is each source's answer.
+ * How many songs to take from each source: `wanted` is each one's slider share
+ * (0-1) of the `ask` it was asked for, `got` how many it gave.
+ *
+ * Every source given what it was asked for brings exactly its share - 80% and
+ * 40% of 100 are 80 and 40. A source that came up short scales them all down
+ * by the same factor, so the ratio holds: 80% from a source that gave only 30
+ * (it can bring 30 of the 80 wanted) takes the 40% one to 15, not 40, and the
+ * long list does not drown the short one. A mix that balance would cut under
+ * the floor is filled back up from the sources with songs left, in proportion
+ * to their shares.
  */
-export function mixStations(stations = [], length = 25, random = Math.random) {
-  const lists = stations
-    .map((station) => ({
-      tracks: [...(station?.tracks || [])],
-      every: (station?.artistBased || []).length ? 2 : 1,
-      next: 0,
-    }))
-    .filter((list) => list.tracks.length);
+export function radioCounts(wanted = [], got = [], ask = RADIO_ASK, floor = RADIO_FLOOR) {
+  const ideal = wanted.map((share) => Math.max(0, Number(share) || 0) * ask);
+  let scale = 1;
+  ideal.forEach((want, i) => {
+    if (want > 0) scale = Math.min(scale, (Number(got[i]) || 0) / want);
+  });
+  const counts = ideal.map((want, i) => Math.min(Number(got[i]) || 0, Math.floor(want * scale + 1e-9)));
+  const available = got.reduce((sum, n, i) => sum + (ideal[i] > 0 ? Number(n) || 0 : 0), 0);
+  let total = counts.reduce((a, b) => a + b, 0);
+  const target = Math.min(floor, available);
+  while (total < target) {
+    // The next song from the source furthest under its share of the room left.
+    let best = -1;
+    let bestGap = -Infinity;
+    ideal.forEach((want, i) => {
+      if (want <= 0 || counts[i] >= (Number(got[i]) || 0)) return;
+      const gap = want / (counts[i] + 1);
+      if (gap > bestGap) {
+        bestGap = gap;
+        best = i;
+      }
+    });
+    if (best < 0) break;
+    counts[best] += 1;
+    total += 1;
+  }
+  return counts;
+}
+
+/**
+ * One radio out of each source's own: each brings the count `radioCounts`
+ * gives it, from the top of its list (its best guesses first), and a song two
+ * sources both found counts once. Then they are dealt out at random - each
+ * next song from a source picked in proportion to how many it has left, and
+ * never the source of the song before while another has songs left - so the
+ * mix is random without long runs from one source. `parts` are
+ * `{ station, share }`, share 0-1.
+ */
+export function mixStations(parts = [], random = Math.random, ask = RADIO_ASK) {
+  const lists = parts.map((part) => [...(part?.station?.tracks || [])]);
+  const counts = radioCounts(parts.map((part) => part?.share ?? 1), lists.map((list) => list.length), ask);
   const seen = new Set();
-  const mixed = [];
-  for (let round = 0; mixed.length < length; round += 1) {
-    let progressed = false;
-    for (const list of lists) {
-      if (list.next >= list.tracks.length || mixed.length >= length) continue;
-      progressed = true;
-      if (round % list.every !== 0) continue;
-      const track = list.tracks[list.next];
-      list.next += 1;
+  const piles = lists.map((list, i) => {
+    const pile = [];
+    for (const track of list) {
+      if (pile.length >= counts[i]) break;
       const id = String(track?.id || "");
       if (!id || seen.has(id)) continue;
       seen.add(id);
-      mixed.push(track);
+      pile.push(track);
     }
-    if (!progressed) break;
-  }
-  for (let i = mixed.length - 1; i > 0; i -= 1) {
-    const j = Math.floor(random() * (i + 1));
-    [mixed[i], mixed[j]] = [mixed[j], mixed[i]];
+    // Each source's own songs in a random order too.
+    for (let k = pile.length - 1; k > 0; k -= 1) {
+      const j = Math.floor(random() * (k + 1));
+      [pile[k], pile[j]] = [pile[j], pile[k]];
+    }
+    return pile;
+  });
+  const mixed = [];
+  let last = -1;
+  for (;;) {
+    const open = piles.map((pile, i) => (pile.length ? i : -1)).filter((i) => i >= 0);
+    if (!open.length) break;
+    const others = open.filter((i) => i !== last);
+    const choice = others.length ? others : open;
+    const total = choice.reduce((sum, i) => sum + piles[i].length, 0);
+    let pick = random() * total;
+    let at = choice[choice.length - 1];
+    for (const i of choice) {
+      pick -= piles[i].length;
+      if (pick < 0) {
+        at = i;
+        break;
+      }
+    }
+    mixed.push(piles[at].shift());
+    last = at;
   }
   return mixed;
 }
@@ -120,21 +226,49 @@ export function askRadioSources(names = [], seedTitle = "", { failed = [], reaso
   return new Promise((resolve) => {
     let answer = null;
     const ticked = new Set(chosenRadioSources(names).filter((name) => !failed.includes(name)));
-    const boxes = names.map((name) => h(
-      "label",
-      { class: "row radio-source" },
-      h("input", {
-        type: "checkbox",
-        value: name,
-        checked: ticked.has(name),
-        dataset: { e2e: `radio-source-${name}` },
-        onchange: (event) => {
-          if (event.currentTarget.checked) ticked.add(name);
-          else ticked.delete(name);
+    // A slider beside each ticked source for how much of the radio it
+    // brings; with one source ticked there is nothing to balance, and they go.
+    const sliders = [];
+    const showSliders = () => {
+      const several = ticked.size > 1;
+      for (const { name, wrap } of sliders) wrap.hidden = !several || !ticked.has(name);
+    };
+    const boxes = names.map((name) => {
+      const readout = h("span", { class: "radio-share-value", text: `${radioShare(name)}%` });
+      const slider = h("input", {
+        type: "range",
+        min: "0",
+        max: "100",
+        step: "5",
+        value: String(radioShare(name)),
+        "aria-label": `How much of the radio ${radioSourceLabel(name)} brings`,
+        oninput: (event) => {
+          readout.textContent = `${event.currentTarget.value}%`;
         },
-      }),
-      h("span", { text: radioSourceLabel(name) })
-    ));
+        onchange: (event) => setRadioShare(name, event.currentTarget.value),
+      });
+      const wrap = h("span", { class: "radio-share" }, slider, readout);
+      sliders.push({ name, wrap });
+      return h(
+        "div",
+        { class: "row radio-source" },
+        h("label", { class: "radio-source-name" },
+          h("input", {
+            type: "checkbox",
+            value: name,
+            checked: ticked.has(name),
+            dataset: { e2e: `radio-source-${name}` },
+            onchange: (event) => {
+              if (event.currentTarget.checked) ticked.add(name);
+              else ticked.delete(name);
+              showSliders();
+            },
+          }),
+          h("span", { text: radioSourceLabel(name) })),
+        wrap
+      );
+    });
+    showSliders();
     dialog({
       title: failed.length
         ? "Couldn't build that radio"

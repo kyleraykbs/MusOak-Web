@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import { state } from "../state.js";
-import { artistNotice, chosenRadioSources, excludedNotice, mixStations, radioProviders, rememberRadioSources, radioSourceLabel } from "../radio-sources.js";
+import { artistNotice, chosenRadioSources, excludedNotice, mixStations, radioCounts, radioProviders, radioShare, rememberRadioSources, radioSourceLabel } from "../radio-sources.js";
 
 test("only the providers that build stations are offered", () => {
   const answer = {
@@ -38,19 +38,6 @@ test("every source is ticked until this device unticks one, and a new one starts
   }
 });
 
-test("stations from several sources are mixed: an even share, no repeats, shuffled", () => {
-  const track = (id) => ({ id, title: id });
-  const yt = { tracks: ["y1", "y2", "y3", "shared"].map(track) };
-  const lb = { tracks: ["l1", "shared", "l2"].map(track) };
-  const noShuffle = () => 0.9999; // j = i: every swap is with itself
-  const ids = (list) => list.map((t) => t.id);
-  assert.deepEqual(ids(mixStations([yt, lb], 4, noShuffle)), ["y1", "l1", "y2", "shared"], "turns, best first");
-  assert.deepEqual(ids(mixStations([yt, lb], 25, noShuffle)), ["y1", "l1", "y2", "shared", "y3", "l2"], "a song both found counts once");
-  const shuffled = ids(mixStations([yt, lb], 25, () => 0));
-  assert.notDeepEqual(shuffled, ["y1", "l1", "y2", "shared", "y3", "l2"]);
-  assert.deepEqual([...shuffled].sort(), ["l1", "l2", "shared", "y1", "y2", "y3"]);
-});
-
 test("the notices name the sources left out and the artist fallback", () => {
   assert.equal(excludedNotice([]), null);
   assert.equal(
@@ -61,10 +48,43 @@ test("the notices name the sources left out and the artist fallback", () => {
   assert.equal(artistNotice([{ kind: "other", message: "x" }]), null);
 });
 
-test("a station from the artist takes every other turn", () => {
+
+test("each source brings its share, kept in balance when one comes up short", () => {
+  // Kyle's examples: 80% and 40% of 100 each are 80 and 40.
+  assert.deepEqual(radioCounts([0.8, 0.4], [100, 100], 100), [80, 40]);
+  // The 80% source gave only 30: the 40% one comes down to keep 2:1.
+  assert.deepEqual(radioCounts([0.8, 0.4], [30, 100], 100), [30, 15]);
+  // A balance that would leave a tiny radio is filled back up, in proportion.
+  const small = radioCounts([1, 1], [2, 100], 50, 15);
+  assert.equal(small[0], 2);
+  assert.equal(small[0] + small[1], 15);
+  // A source at 0% brings none.
+  assert.deepEqual(radioCounts([1, 0], [50, 50], 50), [50, 0]);
+});
+
+test("the mix deals sources out without runs while another has songs left", () => {
   const track = (id) => ({ id, title: id });
-  const song = { tracks: ["s1", "s2", "s3", "s4"].map(track) };
-  const artist = { tracks: ["a1", "a2", "a3", "a4"].map(track), artistBased: ["deezer"] };
-  const keep = () => 0.9999;
-  assert.deepEqual(mixStations([song, artist], 6, keep).map((t) => t.id), ["s1", "a1", "s2", "s3", "a2", "s4"]);
+  const a = { station: { tracks: ["a1", "a2", "a3", "a4", "shared"].map(track) }, share: 1 };
+  const b = { station: { tracks: ["b1", "shared", "b2"].map(track) }, share: 1 };
+  const mixed = mixStations([a, b], Math.random, 5).map((t) => t.id);
+  assert.equal(new Set(mixed).size, mixed.length, "a song both found counts once");
+  assert.equal(mixed.length, 7, "eight songs, one of them found by both");
+  // b has 3 songs and a 5: at most one run of a (its last two) is unavoidable.
+  let runs = 0;
+  for (let i = 1; i < mixed.length; i += 1) if (mixed[i][0] === mixed[i - 1][0]) runs += 1;
+  assert.ok(runs <= 1, `too many songs in a row from one source: ${mixed}`);
+});
+
+test("sliders start where the sources are good", () => {
+  const saved = state.radioShare;
+  try {
+    state.radioShare = {};
+    assert.equal(radioShare("deezer"), 60);
+    assert.equal(radioShare("listenbrainz"), 40);
+    assert.equal(radioShare("ytmusic"), 15);
+    state.radioShare = { ytmusic: 50 };
+    assert.equal(radioShare("ytmusic"), 50, "the account's own choice wins");
+  } finally {
+    state.radioShare = saved;
+  }
 });
