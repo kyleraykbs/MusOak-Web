@@ -2315,3 +2315,18 @@ input[type="range"].radio-share-range::-webkit-slider-runnable-track {
 /* How long a radio should at least be, under the mix. */
 .radio-min { display: flex; align-items: center; gap: 8px; margin-top: 10px; color: var(--fg3); font-size: 0.9em; }
 .radio-min-input { width: 5.5em; }
+
+/* In the queue, songs already played are orange, the song the radio began
+   from blue, and the song playing green - background and outline - which wins
+   where they are one song. */
+.row.played-row {
+  background: color-mix(in srgb, var(--orange-dim) 16%, transparent);
+}
+.row.radio-seed-row {
+  background: color-mix(in srgb, var(--blue-dim) 22%, transparent);
+}
+.row.playing-row {
+  background: color-mix(in srgb, var(--green-dim) 20%, transparent);
+  box-shadow: inset 0 0 0 1px var(--green-dim);
+  border-radius: var(--radius-small);
+}

@@ -193,7 +193,9 @@ export function playButtons(tracks, { withShuffleQueue = true, playlistId = "", 
  *  the listener is hearing. */
 export function stationQueue(station, seed, playingId = "") {
   const playing = String(playingId || "");
-  return [seed, ...(station?.tracks || [])].filter(
+  // The song the radio grew from is marked, for the queue to show it.
+  const marked = seed ? { ...seed, radioSeed: true } : seed;
+  return [marked, ...(station?.tracks || [])].filter(
     (entry) => entry?.id && String(entry.id) !== playing
   );
 }
@@ -296,6 +298,8 @@ async function startRadio(track, retry = { failed: [], reason: "" }) {
   };
   const playing = player.current();
   const list = stationQueue(station, track, playing?.id);
+  // A radio from the song playing marks that song as where it began.
+  if (playing && String(playing.id) === String(track.id)) playing.radioSeed = true;
   if (playing) {
     // Next up, and the queue behind the current song is left alone: a play
     // that jumps the queue is still a jump, so the station waits its turn.

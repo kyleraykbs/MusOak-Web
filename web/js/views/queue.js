@@ -188,6 +188,8 @@ export function queueProjection({ room = null, showMaster = false, playerQueue =
       time: Number(track?.durationMs || 0),
       artwork: String(track?.artworkUrl || ""),
       playing: index === currentIndex,
+      // Before the song on: played already.
+      played: currentIndex >= 0 && index < currentIndex,
       itemId: "",
       // The row's own track, which is what its menu acts on.
       track,
@@ -892,7 +894,7 @@ function queueRow(projection, row) {
   const element = h(
     "div",
     {
-      class: `${jumpable ? "row clickable" : "row"}${row.away ? " away" : ""}`,
+      class: `${jumpable ? "row clickable" : "row"}${row.away ? " away" : ""}${row.playing ? " playing-row" : ""}${row.played ? " played-row" : ""}${row.track?.radioSeed ? " radio-seed-row" : ""}`,
       "data-key": row.key,
       // Which row is the song being played, in the page as well as in the
       // player: the drawer centres this one when it opens, and a test can say
