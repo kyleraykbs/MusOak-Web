@@ -1606,7 +1606,7 @@ class Player {
     // With nothing playing there is no source to choose: an empty pill beside
     // an empty title is a button that does nothing, so it goes away.
     bar.pill.style.display = track ? "" : "none";
-    setText(bar.pill, track ? sourceLabel(this._source || pickSource(this._sources.sources, this._sources.preferredVariantId)) : "");
+    setText(bar.pill, track ? sourceLabel(this._playingSource()) : "");
 
     // --- lyrics ----------------------------------------------------------
     bar.words.style.display = track ? "" : "none";
@@ -3692,7 +3692,24 @@ class Player {
     try { old?.pause(); old?.removeAttribute("src"); old?.load(); old?.remove?.(); } catch { /* gone already */ }
   }
 
-  // --- crossfades ----------------------------------------------------------
+  /**
+   * The source the bar names: the one whose rendition is on the element. The
+   * source a load chose can be one that only suggested the song - a radio's
+   * ListenBrainz - which the player then played from somewhere else, and the
+   * bar said "listenbrainz" over a song coming from ytmusic. Before anything
+   * is on, the pick a load would make, among the sources that can play.
+   */
+  _playingSource() {
+    const sources = this._sources.sources || [];
+    const variant = String(this._variant || "");
+    const playing = variant ? sources.find((source) => source.variantId === variant) : null;
+    if (playing) return playing;
+    if (this._source && this._source.downloadable !== false) return this._source;
+    const playable = sources.filter((source) => source.downloadable !== false);
+    return pickSource(playable.length ? playable : sources, this._sources.preferredVariantId);
+  }
+
+    // --- crossfades ----------------------------------------------------------
 
   /** An element at nothing, for a fade to bring up. */
   _silence(audio) {

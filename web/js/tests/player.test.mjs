@@ -4549,3 +4549,26 @@ test("Clear empties the queue around the song that is playing", () => {
     Object.assign(player, { queue: saved.queue, _index: saved.index, _load: saved.load, _saveSoon: saved.save, _prefetch: saved.prefetch, renderBar: saved.render });
   }
 });
+
+// The bar names the source the song is playing from, not the one that only
+// suggested it.
+test("the bar names the source that is playing", () => {
+  const saved = { sources: player._sources, source: player._source, variant: player._variant };
+  try {
+    player._sources = {
+      sources: [
+        { variantId: "lb", provider: "listenbrainz", downloadable: false },
+        { variantId: "yt", provider: "ytmusic", downloadable: true },
+      ],
+      preferredVariantId: "lb",
+    };
+    player._source = player._sources.sources[0];
+    player._variant = "yt";
+    assert.equal(player._playingSource().provider, "ytmusic");
+    // Nothing on yet: the pick, among the sources that can play.
+    player._variant = "";
+    assert.equal(player._playingSource().provider, "ytmusic");
+  } finally {
+    Object.assign(player, { _sources: saved.sources, _source: saved.source, _variant: saved.variant });
+  }
+});
