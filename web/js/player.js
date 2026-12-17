@@ -3861,7 +3861,9 @@ class Player {
     // An element in the audio graph plays a file from anywhere else as
     // silence, and cannot leave the graph: such a file goes on a fresh one.
     if (gainOf(this.audio) && !ownSource(source)) this._swapElement();
-    if (this._levelOn || crossfadeMs() > 0) route(this.audio, source);
+    // Any fade needs the graph as much as levelling does: an element a page
+    // may not set the volume of (an iPhone's) can only be faded there.
+    if (this._levelOn || crossfadeMs() > 0 || fadeOutMs() > 0) route(this.audio, source);
     this._applyLevel();
     // The next song of a crossfade starts silent and rises as it plays.
     if (this._fadeInMs) this._silence(this.audio);

@@ -820,18 +820,24 @@ export function orderFromPlaying(items, playingId) {
   return { items: at > 0 ? list.slice(at) : list, at };
 }
 
-/** A song a radio put in the queue says which source suggested it, after the
- *  artist. It is carried on the queued song only, so it goes when the song
- *  leaves the queue. */
-function withRadioMark(node, track) {
+/** A song a radio put in the queue says which source suggested it, under the
+ *  row's buttons: the artist line truncates, and took the mark with it. It is
+ *  carried on the queued song only, so it goes when the song leaves the
+ *  queue. */
+function radioMark(track) {
   const from = String(track?.radioSource || "");
-  if (!node || !from) return node;
-  node.append(" ", h("span", {
+  if (!from) return null;
+  return h("span", {
     class: "tag radio-from",
     text: radioSourceLabel(from),
     title: `Suggested by the ${radioSourceLabel(from)} radio`,
-  }));
-  return node;
+  });
+}
+
+/** The row's buttons, with the radio mark under them when there is one. */
+function withMark(buttons, mark) {
+  if (!mark) return buttons;
+  return [h("div", { class: "row-end" }, h("div", { class: "row-end-buttons" }, ...buttons), mark)];
 }
 
 function queueRow(projection, row) {
@@ -897,10 +903,10 @@ function queueRow(projection, row) {
       "div",
       { class: "grow" },
       h("div", { class: titleClass(projection.showMaster, row.mine), text: row.title }),
-      row.subtitle ? withRadioMark(artistLineNode(row.subtitle, row.artistId), row.track) : null
+      row.subtitle ? artistLineNode(row.subtitle, row.artistId) : null
     ),
     row.time ? h("span", { class: "time", text: fmtDuration(row.time) }) : null,
-    ...buttons
+    ...withMark(buttons, radioMark(row.track))
   );
   // A queue you may shape is one you may drag, the way the Room page's rows
   // are: the drop ends up in the same move the arrows used to do.
