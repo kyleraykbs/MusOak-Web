@@ -938,6 +938,61 @@ test("the room download pump advances after the current copy lands", async () =>
   }
 });
 
+// The song being played is fetched while the player is loading it, so the
+// pump that runs when its copy lands is held back; the load finishing is what
+// starts the songs behind it. In a room that used to be nothing: the window is
+// the room's, and the load's own prefetch only looked after the local queue -
+// so every song after the first sat grey until the room's order changed.
+test("in a room the songs ahead start once the playing song's load is done", async () => {
+  const saved = { room: player._room, loading: player._loading, offline: player._offline, order: player._offlineOrder, wanted: player._offlineWanted, inFlight: player._offlineInFlight, active: player._offlineActive, bytes: player._offlineBytes, client: player._client, variantFor: player._variantFor, warm: player._warm, fetch: globalThis.fetch, create: globalThis.URL.createObjectURL, revoke: globalThis.URL.revokeObjectURL };
+  const pending = [];
+  try {
+    player._room = { roomId: "room-1" };
+    player._offline = new Map();
+    player._offlineOrder = [];
+    player._offlineWanted = [];
+    player._offlineInFlight = new Map();
+    player._offlineActive = 0;
+    player._offlineBytes = 0;
+    player._variantFor = async (entry) => ({ variantId: `v-${entry.id}` });
+    player._warm = async () => true;
+    player._client = () => ({ mediaUrl: (variantId) => `/media/${variantId}`, startDownload: async () => ({}) });
+    globalThis.URL.createObjectURL = () => "blob:room";
+    globalThis.URL.revokeObjectURL = () => {};
+    globalThis.fetch = (url, options) => new Promise((resolve, reject) => {
+      pending.push([String(url), resolve]);
+      options?.signal?.addEventListener("abort", () => reject(new Error("aborted")));
+    });
+    player.keepOffline([track("current"), track("next"), track("after")], { priorityId: "current" });
+    await settle();
+    // The playing song's load is under way.
+    player._loading = true;
+    pending[0][1]({ ok: true, headers: { get: () => "1" }, body: null, blob: async () => new Blob(["current"]) });
+    await settle();
+    assert.deepEqual(pending.map(([url]) => url), ["/media/v-current"], "nothing starts while the load holds the pipe");
+    // The load is done, as _awaitCopy finishes it.
+    player._loading = false;
+    player._prefetch();
+    await settle();
+    assert.deepEqual(pending.map(([url]) => url), ["/media/v-current", "/media/v-next"]);
+  } finally {
+    player._room = saved.room;
+    player._loading = saved.loading;
+    player._offline = saved.offline;
+    player._offlineOrder = saved.order;
+    player._offlineWanted = saved.wanted;
+    player._offlineInFlight = saved.inFlight;
+    player._offlineActive = saved.active;
+    player._offlineBytes = saved.bytes;
+    player._client = saved.client;
+    player._variantFor = saved.variantFor;
+    player._warm = saved.warm;
+    globalThis.fetch = saved.fetch;
+    globalThis.URL.createObjectURL = saved.create;
+    globalThis.URL.revokeObjectURL = saved.revoke;
+  }
+});
+
 test("a song kept in memory plays with nothing reachable", async () => {
   const saved = {
     ensureAudio: player.ensureAudio,

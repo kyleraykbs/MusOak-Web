@@ -2326,7 +2326,15 @@ class Player {
     // and the count of what this device holds is a count of the queue.
     if (!this._room) {
       this.keepOffline(this.offlineWindow().filter((track) => !track?.localUrl));
+      return;
     }
+    // The room's window is already set; what is left is starting its next
+    // copy. The playing song's copy lands while its load still holds the pipe,
+    // so the pump that runs then stands back, and the load finishing - which
+    // is what calls this - is the moment the songs behind it start. Without
+    // this a room fetched the song on and nothing after it until its order
+    // changed.
+    this._pumpOffline();
   }
 
   // --- songs kept in memory for offline play -------------------------------
