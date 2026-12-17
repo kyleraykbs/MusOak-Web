@@ -2330,3 +2330,12 @@ input[type="range"].radio-share-range::-webkit-slider-runnable-track {
   box-shadow: inset 0 0 0 1px var(--green-dim);
   border-radius: var(--radius-small);
 }
+
+/* The song a radio began from is blue with a blue outline, and stays so while
+   it is the song playing: the row's play arrow already says that it is on. */
+.row.radio-seed-row,
+.row.playing-row.radio-seed-row {
+  background: color-mix(in srgb, var(--blue-dim) 24%, transparent);
+  box-shadow: inset 0 0 0 1px var(--blue-dim);
+  border-radius: var(--radius-small);
+}
