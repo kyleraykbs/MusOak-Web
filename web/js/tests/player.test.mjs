@@ -4461,10 +4461,14 @@ test("a song near its end crossfades into the next when the next is downloaded",
 
     audio.currentTime = 196;
     player._maybeCrossfade(audio);
+    assert.deepEqual(jumps, [], "four seconds left: the song is still heard at full, its fade is the last three");
+
+    audio.currentTime = 197.5;
+    player._maybeCrossfade(audio);
     assert.deepEqual(jumps, [1]);
     assert.equal(player.audio, null, "the next song gets a fresh element");
-    assert.ok(player._fadingOut.has(audio), "the old one fades out by itself");
-    assert.ok(player._fadeInMs > 3500 && player._fadeInMs <= 4000, "over the four seconds it has left");
+    assert.ok(player._fadingOut.has(audio), "the old one fades out by itself, over what it has left");
+    assert.equal(player._fadeInMs, 6000, "the next rises over the whole crossfade");
 
     // A pause stops the fade and the song behind it at once.
     player.audio = { paused: false, pause() {}, volume: 1 };

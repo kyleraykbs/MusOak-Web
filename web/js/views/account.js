@@ -220,8 +220,9 @@ function deviceCard() {
       h("div", {
         class: "account-device-note",
         text:
-          "How long the end of one song fades into the start of the next, when the next is already " +
-          `downloaded. ${DEFAULT_CROSSFADE_MS / 1000} seconds by default. In a room the room's own setting is used, ` +
+          "How long the next song fades in over, when it is already downloaded; the song before it " +
+          "fades out over its last half of that, so its ending is heard. " +
+          `${DEFAULT_CROSSFADE_MS / 1000} seconds by default. In a room the room's own setting is used, ` +
           "so everybody fades together.",
       }),
       lockScreenNote()

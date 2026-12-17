@@ -9,9 +9,10 @@ const listeners = new Map();
 /** Whether a batched write is still owed to localStorage. */
 let saving = false;
 
-/** How long one song fades into the next when nobody has said otherwise, and
- *  the longest a person may choose. */
-export const DEFAULT_CROSSFADE_MS = 6000;
+/** How long the next song fades in over when nobody has said otherwise (the
+ *  song before it fades out over half that, its last seconds), and the
+ *  longest a person may choose. */
+export const DEFAULT_CROSSFADE_MS = 5000;
 export const MAX_CROSSFADE_MS = 12000;
 
 /** The crossfade as the player uses it: whole milliseconds, 0 (off) to the
@@ -64,7 +65,7 @@ export const state = {
   /** How long, on this device, the end of one song fades into the start of the
    *  next when the next is already downloaded; 0 is a cut. Rooms have their
    *  own, which every device in them follows. */
-  crossfadeMs: 6000,
+  crossfadeMs: 5000,
   /** The radio sources this device unticked last time it built a radio. The
    *  ones left out, not the ones kept: a source the server adds later starts
    *  ticked, like every other the first time. */

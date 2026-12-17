@@ -134,19 +134,22 @@ export function setGain(gain, value) {
   }
 }
 
-/** Move a gain from where it is to `to` over `ms`, on the audio clock. An
- *  equal-power curve, so two songs crossing keep the room at one loudness
- *  rather than dipping in the middle. */
-export function rampGain(gain, from, to, ms) {
+/** Move a gain from `from` to `to` over `ms`, starting `delayMs` from now, on
+ *  the audio clock; until then it holds `from`. An equal-power curve, so two
+ *  songs crossing keep the room at one loudness rather than dipping in the
+ *  middle. */
+export function rampGain(gain, from, to, ms, delayMs = 0) {
   if (!gain || !context) return;
   const now = context.currentTime;
+  const start = now + Math.max(0, Number(delayMs) || 0) / 1000;
   const seconds = Math.max(0.01, Number(ms) / 1000 || 0.01);
   const steps = 32;
   const curve = new Float32Array(steps + 1);
   for (let i = 0; i <= steps; i += 1) curve[i] = Math.max(0, fadeCurve(from, to, i / steps));
   try {
     gain.gain.cancelScheduledValues(now);
-    gain.gain.setValueCurveAtTime(curve, now, seconds);
+    gain.gain.setValueAtTime(Math.max(0, from), now);
+    gain.gain.setValueCurveAtTime(curve, start, seconds);
   } catch {
     gain.gain.value = Math.max(0, to);
   }

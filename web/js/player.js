@@ -275,8 +275,8 @@ function rangeFillPercent(input, fraction) {
 /** The loudness every song is levelled to, in LUFS: what the large streaming
  *  services play at, so a song sounds here as it does there. */
 export const LEVEL_TARGET_LUFS = -14;
-/** The shortest crossfade worth starting: less is a click, not a fade. */
-const MIN_CROSSFADE_MS = 1000;
+/** The shortest fade-out worth starting: less is a click, not a fade. */
+const MIN_CROSSFADE_MS = 500;
 /** How much more than the room's crossfade a song may have left and still be
  *  faded out rather than cut when the room moves on: the room's beat and this
  *  page's clock are a second or so apart. */
@@ -3685,36 +3685,43 @@ class Player {
 
   /**
    * Move an element's level from `from` to `to` (fractions of its full level)
-   * over `ms`. A routed element is faded on the audio clock, which a hidden page
-   * does not slow; one played as it is steps its own volume.
+   * over `ms`, starting `delayMs` from now and holding `from` until then. A
+   * routed element is faded on the audio clock, which a hidden page does not
+   * slow; one played as it is steps its own volume.
    */
-  _fadeElement(audio, from, to, ms) {
+  _fadeElement(audio, from, to, ms, delayMs = 0) {
     if (!audio) return;
-    audio._fadeUntil = Date.now() + ms;
+    const delay = Math.max(0, Number(delayMs) || 0);
+    audio._fadeUntil = Date.now() + delay + ms;
     clearInterval(audio._fadeTimer);
     const gain = gainOf(audio);
     if (gain) {
       const full = audio === this.audio ? this._graphGain() : (audio._fullGain ?? 1);
-      rampGain(gain, from * full, to * full, ms);
+      rampGain(gain, from * full, to * full, ms, delay);
       return;
     }
     const full = audio === this.audio ? this._elementVolume(audio) : (audio._fullVolume ?? audio.volume);
-    const started = Date.now();
+    const started = Date.now() + delay;
     audio._fadeTimer = setInterval(() => {
       const t = (Date.now() - started) / ms;
+      if (t < 0) return;
       audio.volume = Math.min(1, Math.max(0, full * fadeCurve(from, to, t)));
       if (t >= 1) clearInterval(audio._fadeTimer);
     }, 50);
   }
 
-  /** Let the element playing fade out by itself over `ms`, and take a fresh
-   *  one for whatever loads next, which fades in over the same time. */
-  _crossOut(ms) {
+  /** Let the element playing go on by itself: at full level until its last
+   *  `outMs` of the `remainingMs` it has left, faded out over those, and gone
+   *  after. A fresh element is taken for whatever loads next, which fades in
+   *  over `inMs`. */
+  _crossOut(remainingMs, outMs, inMs) {
     const old = this.audio;
     if (!old) return;
+    const ms = Math.max(0, Number(remainingMs) || 0);
+    const out = Math.min(ms, Math.max(0, Number(outMs) || 0));
     old._fullGain = this._graphGain();
     old._fullVolume = old.volume;
-    this._fadeElement(old, 1, 0, ms);
+    this._fadeElement(old, 1, 0, Math.max(out, 50), ms - out);
     const done = () => {
       clearTimeout(entry.timer);
       clearInterval(old._fadeTimer);
@@ -3724,7 +3731,7 @@ class Player {
     const entry = { timer: setTimeout(done, ms + 250), done };
     this._fadingOut.set(old, entry);
     this.audio = null;
-    this._fadeInMs = ms;
+    this._fadeInMs = Math.max(0, Number(inMs) || 0) || out;
   }
 
   /** The first half of a room's crossfade, when the element in hand is
@@ -3735,10 +3742,13 @@ class Player {
     const duration = Number(audio.duration);
     if (!Number.isFinite(duration) || duration <= 0) return;
     const remaining = (duration - Number(audio.currentTime)) * 1000;
-    if (remaining < MIN_CROSSFADE_MS || remaining > fadeMs + ROOM_FADE_SLACK_MS) return;
+    // The room started its next song half a crossfade before this one ends,
+    // and the change reaches this page a beat or so either side of that: the
+    // song plays on, fades out over its own last half-crossfade, and the next
+    // rises over the whole of it.
+    if (remaining < MIN_CROSSFADE_MS || remaining > fadeMs / 2 + ROOM_FADE_SLACK_MS) return;
     this._reportListen("");
-    this._crossOut(Math.min(remaining, fadeMs));
-    this._fadeInMs = fadeMs;
+    this._crossOut(remaining, fadeMs / 2, fadeMs);
   }
 
   /** Stop every fade: a pause, a seek or a stop is about the song in hand,
@@ -3767,7 +3777,10 @@ class Player {
     const duration = Number(audio.duration);
     if (!Number.isFinite(duration) || duration <= 0) return;
     const remaining = (duration - Number(audio.currentTime)) * 1000;
-    if (remaining > fade || remaining < MIN_CROSSFADE_MS) return;
+    // The song playing fades out over its last half-crossfade, and the next
+    // starts as that begins: the end of the song is heard, the next one rises
+    // over the full crossfade.
+    if (remaining > fade / 2 || remaining < MIN_CROSSFADE_MS) return;
     const target = nextIndex(this.queue, this._index);
     const next = target >= 0 ? this.queue[target] : null;
     if (!next?.id) return;
@@ -3775,7 +3788,7 @@ class Player {
     // The listen that is ending is reported now: the next load starts on a
     // fresh element, which has heard nothing.
     this._reportListen(String(next.id));
-    this._crossOut(remaining);
+    this._crossOut(remaining, remaining, fade);
     this.jumpTo(target);
   }
 
