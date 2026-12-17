@@ -174,6 +174,25 @@ test("a file that runs out well before the room's clock waits instead of moving 
   assert.equal(roomEnds.action, "advance", "the room's own end is the transition");
 });
 
+// Kyle's room paused itself at 4:08 of a 4:52 song while the room said it was
+// playing. The time since the load had passed the file's length - the room had
+// been paused, or the load was slow - and that was read as the file running
+// out, so this member paused to wait for a room that was nowhere near its end.
+// How far the file has played is the file's own position, not the wall clock.
+test("a file still playing is not over however long ago it was loaded", () => {
+  const current = running({ id: "a", positionMs: 248000, atMs: NOW, durationMs: 292000 });
+  const answer = decide({
+    ...base,
+    current,
+    localPositionMs: 248000,
+    measuredMs: 296000,
+    ended: false,
+    loadedAtMs: NOW - 330000, // loaded five and a half minutes ago
+    sinceStartMs: 330000,
+  });
+  assert.equal(answer.action, "hold", "the file is at 4:08 of 4:56; it plays on");
+});
+
 test("a transition with nothing after it holds instead of guessing", () => {
   const current = running({ id: "a", durationMs: 1000 });
   const answer = decide({ ...base, state: { masterQueue: [item("a")] }, current, localPositionMs: 1000, measuredMs: 1000 });

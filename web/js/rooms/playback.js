@@ -36,6 +36,10 @@ export const COOLDOWN_MS = 5000;
  *  the room was told; see the transition in decide. */
 export const FILE_END_SLACK_MS = 2500;
 
+/** How close to its measured length a file's position counts as its end: an
+ *  element can stop a frame short of its duration. */
+export const FILE_END_EPSILON_MS = 250;
+
 /** The first moments of a run, in which the position is not corrected at all.
  *  A file that has just been handed to the player is still settling - it is
  *  decoding, and its playhead is not yet where it was asked to start - so what
@@ -182,7 +186,6 @@ export function decide(input) {
   const roomMs = roomPosition(current, input.serverNowMs);
   const length = roomLength(current);
   const startedAt = Number(input.loadedAtMs);
-  const aged = Number.isFinite(startedAt) ? Number(input.nowMs) - startedAt : 0;
   // How long this member's file has been running, for the grace the drift rule
   // applies. The caller may say, and the tick does not: the load it remembers
   // is the same moment, so the grace is measured from the load either way.
@@ -192,7 +195,13 @@ export function decide(input) {
       ? Number(input.nowMs) - startedAt
       : Infinity;
   const roomOver = length > 0 && roomMs >= length;
-  const fileOver = input.ended || (Number(input.measuredMs) > 0 && aged > Number(input.measuredMs));
+  // The file's own position says how far it has played. The time since the
+  // load does not: a room paused for a minute, a seek back, a slow download
+  // all leave the wall clock past the file's length while the song still has
+  // a minute to go - and that was this member pausing itself at 4:08 of 4:52
+  // to wait for a room that was still playing.
+  const measured = Number(input.measuredMs);
+  const fileOver = input.ended || (measured > 0 && Number(input.localPositionMs) >= measured - FILE_END_EPSILON_MS);
   // The room's clock is what says when the song is over; a member's own file
   // running out is only evidence of it when it runs out *near* the room's end.
   // A copy shorter than the length the room was told - trimmed differently, or
