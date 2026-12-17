@@ -188,8 +188,8 @@ export function queueProjection({ room = null, showMaster = false, playerQueue =
       time: Number(track?.durationMs || 0),
       artwork: String(track?.artworkUrl || ""),
       playing: index === currentIndex,
-      // Before the song on: played already.
-      played: currentIndex >= 0 && index < currentIndex,
+      // Heard, not merely passed over.
+      played: index !== currentIndex && player.wasPlayed?.(track),
       itemId: "",
       // The row's own track, which is what its menu acts on.
       track,

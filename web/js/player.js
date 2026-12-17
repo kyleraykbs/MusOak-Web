@@ -275,6 +275,9 @@ function rangeFillPercent(input, fraction) {
 /** The loudness every song is levelled to, in LUFS: what the large streaming
  *  services play at, so a song sounds here as it does there. */
 export const LEVEL_TARGET_LUFS = -14;
+/** How much of a song counts as having played it, for the queue's colours. */
+const PLAYED_AFTER_MS = 10000;
+
 /** The shortest fade-out worth starting: less is a click, not a fade. */
 const MIN_CROSSFADE_MS = 500;
 /** How much more than the room's crossfade a song may have left and still be
@@ -589,6 +592,9 @@ class Player {
     // somebody chose by hand, which is tried whatever is known of it.
     this._unsourced = new Set();
     this._chosenId = "";
+    // The queue entries actually heard, by the entry itself (one song can be in
+    // a queue twice, and only the copy that played was played).
+    this._played = new WeakSet();
 
     this._listeners = new Map();
     this._room = null;
@@ -871,6 +877,11 @@ class Player {
           : `${titles.length} songs`;
       toast(`Skipped ${named} \u2014 no source to play from`, 5000);
     }, 1500);
+  }
+
+  /** Whether this queue entry was actually heard - not skipped past. */
+  wasPlayed(entry) {
+    return Boolean(entry) && this._played.has(entry);
   }
 
   /** Whether a song has been found to have no source anywhere. */
@@ -4113,6 +4124,8 @@ class Player {
     const entry = this.current();
     const heard = this.positionMs();
     if (!entry?.id || heard <= 0) return;
+    // Heard, not passed over: the queue colours it as played.
+    if (heard >= PLAYED_AFTER_MS || this.hasEnded?.()) this._played.add(entry);
     // The same song from another file is still the same listen.
     if (nextTrackId && String(nextTrackId) === String(entry.id)) return;
     const client = this._clientIfAny();
