@@ -15,7 +15,7 @@
 // running. The room's state is read from rooms-state, never from a socket of
 // our own.
 
-import { radioSourceLabel } from "../radio-sources.js";
+import { radioSourceColour, radioSourceLabel } from "../radio-sources.js";
 import { findSourceDialog } from "./sources.js";
 import { fmtDuration, h, icon, iconButton, iconOr, mount, popover, scheduleFrame, tapOnly, toast, artworkImage } from "../dom.js";
 import { banner, currentClient, inBrowser, navigate, on, registerView, requireLogin } from "../app.js";
@@ -828,11 +828,14 @@ export function orderFromPlaying(items, playingId) {
 function radioMark(track) {
   const from = String(track?.radioSource || "");
   if (!from) return null;
-  return h("span", {
+  const mark = h("span", {
     class: "tag radio-from",
     text: radioSourceLabel(from),
     title: `Suggested by the ${radioSourceLabel(from)} radio`,
   });
+  // In the source's own colour, as its name and slider are in the radio dialog.
+  mark.style.setProperty("--tag-colour", radioSourceColour(from));
+  return mark;
 }
 
 /** The row's buttons, with the radio mark under them when there is one. */
