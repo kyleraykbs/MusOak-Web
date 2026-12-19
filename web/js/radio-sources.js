@@ -112,7 +112,7 @@ export function setRadioMin(value) {
 
 /** Where each source's slider starts: Deezer's picks are the best of the
  *  three, ListenBrainz's close behind, YouTube Music's well behind. */
-const DEFAULT_SHARES = { deezer: 100, listenbrainz: 75, ytmusic: 20 };
+const DEFAULT_SHARES = { deezer: 100, listenbrainz: 75, spotify: 75, ytmusic: 20 };
 
 /** A source's share of a radio, 0-100, as this account last set it. */
 export function radioShare(name) {
